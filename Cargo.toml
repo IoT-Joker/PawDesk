@@ -1,0 +1,27 @@
+[package]
+name = "pawdesk"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "PawDesk — an interactive Windows desktop companion"
+build = "build.rs"
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon", "custom-protocol"] }
+serde_json = "1"
+base64 = "0.22"
+sha2 = "0.11"
+winreg = "0.56"
+ed25519-dalek = { version = "2.2", default-features = false, features = ["std", "fast"] }
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Media_Audio", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_UI_Accessibility"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Input_XboxController", "Win32_System_SystemInformation", "Win32_Graphics_Gdi", "Win32_System_Threading", "Win32_System_Diagnostics_ToolHelp", "Win32_System_LibraryLoader", "Win32_UI_Shell", "Win32_Globalization", "Win32_UI_Controls_Dialogs", "Win32_Networking_WinHttp", "Win32_Storage_FileSystem"] }
+
+[build-dependencies]
+tauri-build = "2"
+
+[profile.dev]
+debug = 0
+
+[profile.release]
+opt-level = 2
+strip = true

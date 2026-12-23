@@ -1,0 +1,144 @@
+//! Native tray and right-click menu are built from the same settings snapshot.
+use super::*;
+use std::sync::OnceLock;
+use tauri::menu::MenuBuilder;
+use tauri::menu::{CheckMenuItem, MenuItem, SubmenuBuilder};
+
+fn labels(p: &Value) -> &'static Value {
+    static ALL: OnceLock<Value> = OnceLock::new();
+    let labels = ALL.get_or_init(|| {
+        serde_json::from_str(include_str!("menu-labels.json")).expect("menu labels")
+    });
+    let code = if p["language"] == "auto" {
+        &p["systemLanguage"]
+    } else {
+        &p["language"]
+    };
+    labels
+        .get(code.as_str().unwrap_or("zh"))
+        .unwrap_or(&labels["zh"])
+}
+
+pub fn name(p: &Value, breed: &str) -> String {
+    p["breedNames"][breed]
+        .as_str()
+        .or_else(|| labels(p)["breeds"][breed].as_str())
+        .unwrap_or(breed)
+        .to_string()
+}
+pub fn title(p: &Value) -> String {
+    format!(
+        "PawDesk · {}",
+        name(p, p["breed"].as_str().unwrap_or("black"))
+    )
+}
+
+pub fn popup(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
+    let p = app.state::<Local>().prefs().clone();
+    let lang = labels(&p);
+    let t = |id: &str| lang[id].as_str().expect("translated label");
+    let check = |id: &str, text: &str, checked: bool| {
+        CheckMenuItem::with_id(app, id, text, true, checked, None::<&str>)
+    };
+    let mut cats = SubmenuBuilder::new(app, t("swap"));
+    let favorites = p["favoriteBreeds"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
+    if favorites.is_empty() {
+        cats = cats.item(&MenuItem::with_id(
+            app,
+            "empty",
+            t("empty"),
+            false,
+            None::<&str>,
+        )?);
+    }
+    for breed in favorites.iter().filter_map(Value::as_str) {
+        let display = name(&p, breed).replace('&', "&&");
+        cats = cats.item(&check(
+            &format!("swap-{breed}"),
+            &display,
+            p["breed"] == breed,
+        )?);
+    }
+    let cats = cats
+        .separator()
+        .text("next", t("next"))
+        .text("cats", t("cats"))
+        .build()?;
+    let mut modes = SubmenuBuilder::new(app, t("modes"));
+    for (id, label) in [
+        ("desk", t("desk")),
+        ("dj", "音乐律动"),
+        ("game", "手柄模式"),
+    ] {
+        modes = modes.item(&check(id, label, p["workMode"] == id)?);
+    }
+    let modes = modes.build()?;
+    let mut builder = MenuBuilder::new(app)
+        .item(&cats)
+        .item(&modes)
+        .text("prefs", t("prefs"))
+        .text("hide", t("hide"))
+        .separator();
+    for (id, setting) in TOGGLES {
+        builder = builder.item(&check(id, t(id), p[setting] == true)?);
+    }
+    builder
+        .text("demo", t("demo"))
+        .text("reset", t("reset"))
+        .separator()
+        .text("restart", t("restart"))
+        .text("exit", t("exit"))
+        .build()
+}
+
+const TOGGLES: [(&str, &str); 6] = [
+    ("rest", "paused"),
+    ("privacy", "privacyMode"),
+    ("through", "clickThrough"),
+    ("top", "alwaysOnTop"),
+    ("mirror", "mirrorMode"),
+    ("bubbles", "showKeyBubbles"),
+];
+
+pub fn edit(id: &str, p: &Value) -> Option<Value> {
+    if let Some(cat) = id
+        .strip_prefix("swap-")
+        .filter(|b| settings::BREEDS.contains(b))
+    {
+        return Some(json!({"breed":cat}));
+    }
+    if matches!(id, "desk" | "dj" | "game") {
+        return Some(json!({"workMode":id}));
+    }
+    let (_, key) = TOGGLES.iter().find(|(action, _)| *action == id)?;
+    Some(json!({(*key):p[*key]!=true}))
+}
+
+pub fn refresh(app: &AppHandle) {
+    if let (Some(tray), Ok(menu)) = (app.tray_by_id("pet"), popup(app)) {
+        let tooltip = title(&app.state::<Local>().prefs());
+        let _ = tray.set_menu(Some(menu));
+        let _ = tray.set_tooltip(Some(tooltip));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn menus_and_aliases() {
+        let mut p = settings::defaults();
+        for breed in settings::BREEDS {
+            assert!(labels(&p)["breeds"][breed].is_string());
+        }
+        p["breedNames"]["black"] = json!("煤球");
+        assert_eq!(name(&p, "black"), "煤球");
+        assert_eq!(edit("swap-silver", &p), Some(json!({"breed":"silver"})));
+        assert!(edit("swap-invalid", &p).is_none());
+        assert_eq!(edit("dj", &p), Some(json!({"workMode":"dj"})));
+        assert_eq!(edit("bubbles", &p), Some(json!({"showKeyBubbles":false})));
+    }
+}

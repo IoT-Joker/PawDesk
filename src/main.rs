@@ -1,0 +1,693 @@
+#![windows_subsystem = "windows"]
+mod desktop;
+mod dj;
+mod fullscreen;
+mod gamepad;
+mod input;
+mod keycaps;
+mod mouse;
+mod pet_menu;
+mod update;
+use desktop::{autostart_enabled, pick_fullscreen_app, set_autostart};
+use pet_menu::popup;
+use update::{cancel_update, check_update, restart_for_update, update_status};
+mod settings;
+mod verify;
+
+use serde_json::{json, Value};
+use std::{
+    fs,
+    path::PathBuf,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Mutex, MutexGuard,
+    },
+    thread,
+    time::{Duration, Instant},
+};
+use tauri::{
+    menu::Menu, tray::TrayIconBuilder, window::Color, AppHandle, Emitter, LogicalSize, Manager,
+    PhysicalPosition, PhysicalSize, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder, Wry,
+};
+use windows_sys::Win32::{Foundation::SYSTEMTIME, System::SystemInformation::GetLocalTime};
+
+// Keep both WebViews sharing this data directory on the same browser flags.
+// An always-on-top non-activating window otherwise risks missing animation frames.
+// Both windows share one WebView2 data directory and must use identical arguments.
+const WEBVIEW_ARGS: &str = "--disable-features=CalculateNativeWinOcclusion --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --autoplay-policy=no-user-gesture-required";
+
+struct Local {
+    path: PathBuf,
+    menu_dirty: AtomicBool,
+    health: desktop::Health,
+    updates: update::Updates,
+    prefs: Mutex<Value>,
+    regions: Mutex<Value>,
+    hidden: AtomicBool,
+    covered: AtomicBool,
+    running: AtomicBool,
+    test_step: std::sync::atomic::AtomicU8,
+    smoke: bool,
+    root: PathBuf,
+}
+impl Local {
+    fn prefs(&self) -> MutexGuard<'_, Value> {
+        self.prefs.lock().unwrap_or_else(|e| e.into_inner())
+    }
+    fn regions(&self) -> MutexGuard<'_, Value> {
+        self.regions.lock().unwrap_or_else(|e| e.into_inner())
+    }
+    fn invisible(&self) -> bool {
+        self.hidden.load(Ordering::Relaxed) || self.covered.load(Ordering::Relaxed)
+    }
+}
+fn show_state(app: &AppHandle) {
+    let st = app.state::<Local>();
+    if let Some(w) = app.get_webview_window("main") {
+        if st.invisible() {
+            let _ = app.emit_to("main", "pet-action", "hide");
+            let _ = w.hide();
+        } else {
+            let _ = w.show();
+            let _ = app.emit_to("main", "pet-action", "show");
+        }
+    }
+}
+fn apply(app: &AppHandle, patch: Value) -> Result<Value, String> {
+    let st = app.state::<Local>();
+    let next = {
+        let mut current = st.prefs();
+        let next = settings::update(&current, &patch, &st.path)?;
+        *current = next.clone();
+        next
+    };
+    if patch.get("alwaysOnTop").is_some() {
+        if let Some(w) = app.get_webview_window("main") {
+            let _ = w.set_always_on_top(next["alwaysOnTop"] == true);
+        }
+    }
+    if patch.get("autoUpdate").is_some() && next["autoUpdate"] == false {
+        st.updates.cancel();
+    }
+    st.menu_dirty.store(true, Ordering::Release);
+    app.emit("pet-settings", &next).map_err(|e| e.to_string())?;
+    Ok(next)
+}
+#[tauri::command]
+fn get_state(state: State<Local>) -> Value {
+    json!({"hidden":state.invisible(),"version":env!("CARGO_PKG_VERSION"),"settings":*state.prefs(),"input":input::initial()})
+}
+#[tauri::command]
+fn get_settings_state(state: State<Local>) -> Value {
+    let prefs = state.prefs();
+    json!({"settings":*prefs,"status":input::status(prefs["paused"]==true,keycaps::enabled(&prefs))})
+}
+#[tauri::command]
+fn update_settings(app: AppHandle, patch: Value) -> Result<Value, String> {
+    apply(&app, patch)
+}
+#[tauri::command]
+fn set_hit_regions(state: State<Local>, regions: Value) -> Result<(), String> {
+    if !regions.as_array().is_some_and(|r| r.len() < 500) {
+        return Err("无效的鼠标区域".into());
+    }
+    *state.regions() = regions;
+    Ok(())
+}
+#[tauri::command]
+fn renderer_heartbeat(window: WebviewWindow, state: State<Local>) {
+    if window.label() == "main" {
+        state.health.beat();
+        update::ready(&state);
+    }
+}
+#[tauri::command]
+fn end_demo(window: WebviewWindow) {
+    if window.label() == "main" {
+        let _ = window.set_focusable(false);
+    }
+}
+#[tauri::command]
+fn diag_note(window: WebviewWindow, state: State<Local>, note: String) {
+    // Record only the category. No user input or JS error contents are written.
+    let tag = if note.starts_with("render ") {
+        "draw_error"
+    } else {
+        "frontend_event"
+    };
+    state.health.note(&state.root, window.label(), tag);
+}
+#[tauri::command]
+fn pet_hidden(state: State<Local>) -> bool {
+    state.hidden.load(Ordering::Relaxed)
+}
+#[tauri::command]
+fn set_pet_hidden(app: AppHandle, hidden: bool) {
+    app.state::<Local>().hidden.store(hidden, Ordering::Relaxed);
+    show_state(&app);
+}
+#[tauri::command]
+fn open_settings(app: AppHandle) {
+    dispatch(&app, "prefs");
+}
+#[tauri::command]
+fn quit_app(app: AppHandle) {
+    app.exit(0)
+}
+#[tauri::command]
+fn list_running_apps() -> Value {
+    fullscreen::running_apps()
+}
+#[tauri::command]
+fn open_link() -> Result<(), String> {
+    let url = "https://github.com/IoT-Joker/PawDesk";
+    let u: Vec<u16> = url.encode_utf16().chain([0]).collect();
+    // SAFETY: only fixed HTTPS pages are allowed. The terminated buffer lives through the call.
+    let r = unsafe {
+        windows_sys::Win32::UI::Shell::ShellExecuteW(
+            std::ptr::null_mut(),
+            std::ptr::null(),
+            u.as_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            1,
+        )
+    };
+    if r as usize <= 32 {
+        Err("无法打开项目页面".into())
+    } else {
+        Ok(())
+    }
+}
+#[tauri::command]
+async fn begin_drag(window: WebviewWindow) -> Result<(), String> {
+    if window.label() != "main" {
+        return Err("窗口不匹配".into());
+    }
+    window.start_dragging().map_err(|e| e.to_string())
+}
+#[tauri::command]
+fn reset_window_bounds(window: WebviewWindow, width: u32, height: u32) -> Result<String, String> {
+    if window.label() != "main" || !(200..=4200).contains(&width) || !(180..=3500).contains(&height)
+    {
+        return Err("无效的窗口尺寸".into());
+    }
+    window
+        .set_size(PhysicalSize::new(width, height))
+        .map_err(|e| e.to_string())?;
+    Ok("".into())
+}
+fn place(window: &WebviewWindow) -> tauri::Result<()> {
+    if let Some(m) = window.primary_monitor()? {
+        let area = m.work_area();
+        let scale = m.scale_factor();
+        // Keep the whole stage visible, including the lower edge of the DJ deck.
+        let x = area.position.x + area.size.width as i32 - (564. * scale).ceil() as i32;
+        let y = area.position.y + area.size.height as i32 - (480. * scale).ceil() as i32;
+        window.set_size(LogicalSize::new(564., 480.))?;
+        window.set_position(PhysicalPosition::new(
+            x.max(area.position.x),
+            y.max(area.position.y),
+        ))?;
+    }
+    Ok(())
+}
+#[tauri::command]
+fn reset_position(app: AppHandle) -> Result<(), String> {
+    if let Some(w) = app.get_webview_window("main") {
+        place(&w).map_err(|e| e.to_string())?;
+    }
+    set_pet_hidden(app, false);
+    Ok(())
+}
+#[tauri::command]
+async fn show_pet_menu(app: AppHandle, window: WebviewWindow) -> Result<(), String> {
+    let menu = popup(&app).map_err(|e| e.to_string())?;
+    window.popup_menu(&menu).map_err(|e| e.to_string())
+}
+fn panel(app: &AppHandle, page: &str) -> tauri::Result<()> {
+    if let Some(w) = app.get_webview_window("settings") {
+        w.unminimize()?;
+        w.show()?;
+        w.set_focus()?;
+        app.emit_to("settings", "settings-navigate", page)?;
+        return Ok(());
+    }
+    let st = app.state::<Local>();
+    let mut builder =
+        WebviewWindowBuilder::new(app, "settings", WebviewUrl::App("settings.html".into()))
+            .additional_browser_args(WEBVIEW_ARGS)
+            .data_directory(st.root.join("webview"))
+            .title("PawDesk · 设置")
+            .inner_size(820., 620.)
+            .min_inner_size(745., 540.)
+            .center()
+            .decorations(false)
+            .shadow(true)
+            .always_on_top(true)
+            .disable_drag_drop_handler()
+            .on_navigation(|url| {
+                url.host_str() == Some("tauri.localhost") || url.scheme() == "tauri"
+            })
+            .initialization_script(format!("location.hash={};", json!(page)));
+    if st.smoke {
+        builder = builder.initialization_script(include_str!("probe.js"));
+    }
+    builder.build()?;
+    Ok(())
+}
+fn next_breed(p: &Value, scheduled: bool) -> String {
+    let mut pool: Vec<&str> = Vec::new();
+    if scheduled && p["autoSwapFavoritesOnly"] == true {
+        if let Some(favs) = p["favoriteBreeds"].as_array() {
+            pool.extend(favs.iter().filter_map(Value::as_str));
+        }
+    }
+    if pool.is_empty() {
+        pool.extend(settings::BREEDS)
+    }
+    let idx = pool
+        .iter()
+        .position(|&id| p["breed"] == id)
+        .map_or(0, |idx| (idx + 1) % pool.len());
+    pool[idx].to_owned()
+}
+fn dispatch(app: &AppHandle, id: &str) {
+    let st = app.state::<Local>();
+    let s = st.prefs().clone();
+    if let Some(patch) = pet_menu::edit(id, &s) {
+        if let Ok(prefs) = apply(app, patch) {
+            if id == "privacy" {
+                let action = if prefs["privacyMode"] == true {
+                    "privacy-on"
+                } else {
+                    "privacy-off"
+                };
+                let _ = app.emit_to("main", "pet-action", action);
+            }
+        }
+        return;
+    }
+    match id {
+        "demo" => {
+            if let Some(w) = app.get_webview_window("main") {
+                set_pet_hidden(app.clone(), false);
+                let _ = w.set_focusable(true);
+                let _ = w.set_focus();
+                let _ = app.emit_to("main", "pet-action", "keyboard-demo");
+            }
+        }
+        "prefs" | "cats" => {
+            let handle = app.clone();
+            let page = if id == "cats" { "cats" } else { "general" };
+            // Creating a WebView from the Windows event callback can block the message loop.
+            thread::spawn(move || {
+                if let Err(e) = panel(&handle, page) {
+                    let _ = fs::write(
+                        handle.state::<Local>().root.join("settings-error.txt"),
+                        e.to_string(),
+                    );
+                }
+            });
+        }
+        "next" => {
+            let _ = apply(app, json!({"breed":next_breed(&s,false)}));
+        }
+        "restart" if !st.smoke => app.request_restart(),
+        "hide" => set_pet_hidden(app.clone(), !st.hidden.load(Ordering::Relaxed)),
+        "reset" => {
+            let _ = apply(
+                app,
+                json!({"clickThrough":false,"streamBackground":"transparent"}),
+            );
+            let _ = reset_position(app.clone());
+        }
+        "exit" => app.exit(0),
+        _ => (),
+    }
+}
+fn local_minute() -> String {
+    let mut dt = SYSTEMTIME::default();
+    // SAFETY: GetLocalTime fills a valid local SYSTEMTIME.
+    unsafe { GetLocalTime(&mut dt) };
+    format!("{:02}:{:02}", dt.wHour, dt.wMinute)
+}
+fn rotation_changed(current: &Value, previous: &Value) -> bool {
+    ["breed", "autoSwap", "autoSwapMinutes", "autoSwapTimes"]
+        .iter()
+        .any(|key| current[*key] != previous[*key])
+}
+fn background(app: AppHandle, w: WebviewWindow) {
+    let st = app.state::<Local>();
+    let Ok(hwnd) = w.hwnd() else { return };
+    let mut reader = input::Reader::default();
+    let mut ignored = false;
+    let mut last_swap = Instant::now();
+    let mut last_minute = local_minute();
+    let mut poll_time = Instant::now();
+    let mut last_frame = Instant::now();
+    let mut last_sent = Value::Null;
+    let mut last_game = Value::Null;
+    let mut dpi = w.scale_factor().unwrap_or(1.);
+    let mut placement = desktop::Placement::default();
+    let mut previous = st.prefs().clone();
+    while st.running.load(Ordering::Relaxed) {
+        let prefs = st.prefs().clone();
+        if st.menu_dirty.swap(false, Ordering::AcqRel) {
+            pet_menu::refresh(&app);
+        }
+        if poll_time.elapsed() >= Duration::from_millis(520) {
+            poll_time = Instant::now();
+            let current_dpi = w.scale_factor().unwrap_or(1.);
+            if current_dpi != dpi {
+                dpi = current_dpi;
+                let _ = app.emit_to("main", "pet-dpi-changed", dpi);
+            }
+            if !st.smoke {
+                desktop::consume_activation(&app, &st.root);
+                placement.observe(&w, &st.root);
+                st.health.check(&w, &st.root, st.invisible());
+            }
+            let covered = !st.smoke && fullscreen::should_hide(&prefs);
+            if covered != st.covered.swap(covered, Ordering::Relaxed) {
+                show_state(&app);
+            }
+            let now = local_minute();
+            if rotation_changed(&prefs, &previous) {
+                last_swap = Instant::now();
+                previous = prefs.clone();
+            } else if prefs["autoSwap"] == true && prefs["paused"] != true && !st.invisible() {
+                let times = prefs["autoSwapTimes"]
+                    .as_array()
+                    .map(Vec::as_slice)
+                    .unwrap_or_default();
+                let due = if times.is_empty() {
+                    last_swap.elapsed().as_secs()
+                        >= prefs["autoSwapMinutes"].as_u64().unwrap_or(30) * 60
+                } else {
+                    last_minute != now && times.iter().any(|v| v == &now)
+                };
+                if due {
+                    let _ = apply(&app, json!({"breed":next_breed(&prefs,true)}));
+                    last_swap = Instant::now();
+                }
+            }
+            last_minute = now;
+            if app.get_webview_window("settings").is_some() {
+                let _ = app.emit_to(
+                    "settings",
+                    "panel-status",
+                    input::status(prefs["paused"] == true, keycaps::enabled(&prefs)),
+                );
+            }
+        }
+        if !st.invisible() {
+            if prefs["workMode"] == "game" && prefs["paused"] != true && !st.smoke {
+                let game = gamepad::poll();
+                if game != last_game {
+                    let _ = app.emit_to("main", "gamepad-frame", &game);
+                    last_game = game;
+                }
+            } else {
+                last_game = Value::Null;
+            }
+            if let Some(mut frame) = reader.sample(hwnd.0, dpi, &prefs, st.smoke) {
+                let (x, y) = reader.last;
+                let pass = {
+                    let r = st.regions();
+                    prefs["clickThrough"] == true || (!r.is_null() && !input::hits(&r, x, y))
+                };
+                if ignored != pass
+                    && (!reader.left || ignored)
+                    && w.set_ignore_cursor_events(pass).is_ok()
+                {
+                    ignored = pass;
+                }
+                if st.smoke {
+                    verify::simulate(&mut frame, st.test_step.load(Ordering::Relaxed));
+                }
+                if st.invisible() || (keycaps::enabled(&prefs) && !keycaps::enabled(&st.prefs())) {
+                    reader.clear();
+                    last_sent = Value::Null;
+                    continue;
+                }
+                let seq = frame["seq"].take();
+                if frame != last_sent || last_frame.elapsed() >= Duration::from_millis(500) {
+                    last_sent = frame.clone();
+                    frame["seq"] = seq;
+                    let _ = app.emit_to("main", "pet-input", frame);
+                    last_frame = Instant::now();
+                }
+            } else if !last_sent.is_null() {
+                // The interactive desktop may have been locked or switched.
+                reader.clear();
+                last_sent = Value::Null;
+                let mut blank = input::initial();
+                blank["systemPrivacy"] = json!(true);
+                let _ = app.emit_to("main", "pet-input", blank);
+            }
+        } else if !last_sent.is_null() {
+            reader.clear();
+            last_sent = Value::Null;
+        }
+        thread::sleep(Duration::from_millis(if st.invisible() {
+            140
+        } else if !st.smoke && keycaps::enabled(&prefs) {
+            8
+        } else if prefs["workMode"] == "game" {
+            16
+        } else {
+            25
+        }));
+    }
+}
+fn meter(app: AppHandle) {
+    let st = app.state::<Local>();
+    let enabled = || {
+        if !st.running.load(Ordering::Relaxed) || st.invisible() || st.smoke {
+            return false;
+        }
+        let s = st.prefs();
+        s["workMode"] == "dj" && s["paused"] != true
+    };
+    while st.running.load(Ordering::Relaxed) {
+        if enabled() {
+            dj::run(app.clone(), enabled);
+        }
+        thread::sleep(Duration::from_millis(250));
+    }
+}
+fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    let state = app.state::<Local>();
+    let prefs = state.prefs().clone();
+    let smoke = state.smoke;
+    let mut builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+        .additional_browser_args(WEBVIEW_ARGS)
+        .title("PawDesk · 桌宠")
+        .inner_size(564., 480.)
+        .decorations(false)
+        .resizable(false)
+        .transparent(true)
+        .background_color(Color(0, 0, 0, 0))
+        .shadow(false)
+        .always_on_top(prefs["alwaysOnTop"] == true)
+        .skip_taskbar(true)
+        .focused(false)
+        .focusable(false)
+        .visible(false)
+        .disable_drag_drop_handler()
+        .data_directory(state.root.join("webview"))
+        .on_navigation(|url| url.host_str() == Some("tauri.localhost") || url.scheme() == "tauri");
+    if smoke {
+        builder = builder.initialization_script(include_str!("probe.js"));
+    }
+    let w = builder.build()?;
+    if smoke || !desktop::restore(&w, &state.root) {
+        place(&w)?;
+    }
+    if !smoke {
+        mouse::install(w.hwnd()?.0);
+    }
+    let menu = popup(app.handle())?;
+    let icon = app.default_window_icon().ok_or("缺少托盘图标")?.clone();
+    let _tray = TrayIconBuilder::with_id("pet")
+        .icon(icon)
+        .tooltip(pet_menu::title(&prefs))
+        .menu(&menu)
+        .show_menu_on_left_click(true)
+        .build(app)?;
+    w.show()?;
+    let handle = app.handle().clone();
+    thread::spawn(move || background(handle, w));
+    if smoke {
+        verify::run(app.handle().clone());
+    } else {
+        let a = app.handle().clone();
+        thread::spawn(move || meter(a));
+        update::schedule(app.handle().clone());
+        if std::env::args().any(|a| a == "--settings") {
+            dispatch(app.handle(), "prefs");
+        }
+    }
+    Ok(())
+}
+fn run(root: PathBuf, smoke: bool) -> Result<(), Box<dyn std::error::Error>> {
+    fs::create_dir_all(&root)?;
+    let path = root.join("settings.json");
+    let mut prefs = if smoke {
+        settings::defaults()
+    } else {
+        settings::load(&path)
+    };
+    prefs["clickThrough"] = json!(false);
+    prefs["streamBackground"] = json!("transparent");
+    if !smoke {
+        prefs["systemLanguage"] = json!(desktop::language());
+    }
+    if smoke {
+        prefs["autoUpdate"] = json!(false);
+        prefs["followKeycaps"] = json!(true);
+    }
+    let local = Local {
+        prefs: Mutex::new(prefs),
+        path,
+        menu_dirty: AtomicBool::new(false),
+        health: desktop::Health::default(),
+        updates: update::Updates::default(),
+        regions: Mutex::new(Value::Null),
+        hidden: AtomicBool::new(false),
+        covered: AtomicBool::new(false),
+        running: AtomicBool::new(true),
+        test_step: std::sync::atomic::AtomicU8::new(0),
+        smoke,
+        root,
+    };
+    tauri::Builder::default()
+        .manage(local)
+        .invoke_handler(tauri::generate_handler![
+            get_state,
+            get_settings_state,
+            update_settings,
+            set_hit_regions,
+            renderer_heartbeat,
+            end_demo,
+            diag_note,
+            pet_hidden,
+            set_pet_hidden,
+            reset_position,
+            reset_window_bounds,
+            begin_drag,
+            show_pet_menu,
+            check_update,
+            cancel_update,
+            update_status,
+            restart_for_update,
+            pick_fullscreen_app,
+            autostart_enabled,
+            set_autostart,
+            open_link,
+            list_running_apps,
+            quit_app,
+            open_settings,
+            verify::probe_report
+        ])
+        .on_menu_event(|app, event| dispatch(app, event.id().as_ref()))
+        .setup(setup)
+        .build(tauri::generate_context!())?
+        .run(|app, event| {
+            if let tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit = event {
+                app.state::<Local>().running.store(false, Ordering::Relaxed);
+            }
+        });
+    Ok(())
+}
+fn main() {
+    let Some(dir) = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(ToOwned::to_owned))
+    else {
+        return;
+    };
+    let smoke = std::env::args().any(|s| s == "--verify");
+    let mut root = dir.join(if smoke { "verification" } else { "runtime" });
+    if smoke && root.exists() {
+        root = dir.join(format!(
+            "verification-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_millis()
+        ));
+    }
+    let _guard = if !smoke {
+        match fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(dir.join("runtime.lock"))
+        {
+            Ok(lock) => {
+                if lock.try_lock().is_err() {
+                    // During a tray restart the old process may still be releasing the lock.
+                    let mut locked = false;
+                    for _ in 0..15 {
+                        thread::sleep(Duration::from_millis(100));
+                        if lock.try_lock().is_ok() {
+                            locked = true;
+                            break;
+                        }
+                    }
+                    if !locked {
+                        desktop::notify_running(&root, std::env::args().any(|s| s == "--settings"));
+                        return;
+                    }
+                }
+                if update::apply_pending(&dir, &lock) {
+                    return;
+                }
+                Some(lock)
+            }
+            Err(e) => {
+                let _ = fs::write(dir.join("startup-error.txt"), e.to_string());
+                return;
+            }
+        }
+    } else {
+        None
+    };
+    if let Err(e) = run(root, smoke) {
+        let _ = fs::write(dir.join("startup-error.txt"), e.to_string());
+        std::process::exit(1);
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn restart_timer_only_for_schedule_or_cat() {
+        let old = settings::defaults();
+        for (field, val) in [
+            ("autoSwap", json!(true)),
+            ("autoSwapMinutes", json!(1)),
+            ("autoSwapTimes", json!(["06:15"])),
+            ("breed", json!("huangzongzi")),
+        ] {
+            let mut new = old.clone();
+            new[field] = val;
+            assert!(rotation_changed(&new, &old));
+        }
+        let mut new = old.clone();
+        new["mirrorMode"] = json!(true);
+        assert!(!rotation_changed(&new, &old));
+    }
+    #[test]
+    fn rotate() {
+        let mut s = settings::defaults();
+        assert_eq!(next_breed(&s, true), "wangcai");
+        s["autoSwapFavoritesOnly"] = json!(true);
+        s["favoriteBreeds"] = json!(["huangzongzi", "black"]);
+        assert_eq!(next_breed(&s, true), "huangzongzi");
+        assert_eq!(next_breed(&s, false), "wangcai");
+    }
+}

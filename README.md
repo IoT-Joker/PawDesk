@@ -1,0 +1,51 @@
+# PawDesk · 猫爪桌面
+
+让一只猫坐在 Windows 桌面上。你在别的窗口打字，它就把爪子伸到键盘上。打开游戏或听歌时，还能换成手柄和打碟台。
+
+**[下载 Windows x64 便携版](https://github.com/IoT-Joker/PawDesk/releases/latest/download/PawDesk.exe)**　·　[版本记录](https://github.com/IoT-Joker/PawDesk/releases)　·　[素材与署名](ASSETS.md)
+
+<p align="center">
+  <img src="docs/typing.png" width="32%" alt="按下 A 和 L 的黑猫">
+  <img src="docs/handover.png" width="32%" alt="两只猫面对面换班">
+  <img src="docs/dj.png" width="32%" alt="打碟的异瞳白猫">
+</p>
+
+## 开始使用
+
+将 `PawDesk.exe` 放在有写入权限的独立文件夹，双击运行。适用于装有 Microsoft Edge WebView2 运行时的 Windows 10/11 x64。设置、窗口位置及待安装的更新保存在程序旁边的 `runtime` 目录。移动程序时，先从托盘退出，如需保留设置请一起移动该目录。
+
+- **双击猫咪**打开设置，按住拖动调整位置。右键猫咪或任务栏托盘图标可以快速切换模式、暂停或隐藏。找不到猫时，在托盘菜单点「找回猫咪」。
+- **键鼠互动**默认只做匿名轻拍。打开「键鼠互动 → 全局键位跟随」后，在其他应用打字也会按到对应键位。可以单独关闭按键气泡、显示数字键盘、左右镜像，或开启键鼠音效。
+- **猫咪图鉴**可选择 15 只猫，改名、收藏、开启双猫交接动画与猫叫。在「轮换计划」设置间隔或每天的换班时间。
+- **手柄模式**响应 XInput 手柄，提供三种外观。**音乐律动**在本机分析系统正在播放的音频强度，无需麦克风，也不附带曲目。
+- 在「桌面行为」设置登录时启动、鼠标穿透、绿幕和指定应用全屏时自动隐藏。
+
+![PawDesk 设置窗口](docs/settings.png)
+
+### 隐私
+
+键位跟随只用当前按键状态驱动画面。应用不保存按键历史，也不上传输入内容或系统音频。程序会尝试识别系统标记的密码框，但部分网页和自绘输入框可能没有标记。共享屏幕或输入敏感信息前，请开启「隐私模式」或暂停互动。只关闭气泡时，爪子的落点仍然可见。
+
+### 更新如何生效
+
+默认在启动约 12 秒后检查一次，此后每 6 小时检查一次 [GitHub Releases](https://github.com/IoT-Joker/PawDesk/releases/latest)。发现更高版本时，后台下载到本地。下一次启动会自动切换，平时不会强制重启。要提前使用新版，在「版本与更新」点击「立即重启更新」。关闭后台自动更新后仍可手动检查。
+
+程序用内置公钥验证 `latest.json` 的 Ed25519 签名，再核对应用、平台、版本、文件长度和 SHA-256。启动前会重新验证。若新程序无法启动或在窗口就绪前退出，会尝试恢复上一版。可在 `runtime/updates` 查找备份 `PawDesk.previous` 和故障说明 `last-error.txt`。更新清单独立签名，当前 EXE 未使用 Windows Authenticode 证书。
+
+## 从源码构建
+
+在 Windows x64 上准备 Rust stable MSVC、Visual Studio C++ 构建工具、Windows SDK 和 WebView2。前端随 Rust 一起编译进 EXE。资源检查脚本使用 Node.js，无需安装 npm 包。
+
+```powershell
+node tools/check-assets.cjs
+cargo test --release --locked
+cargo clippy --all-targets --release --locked -- -D warnings
+cargo build --release --locked
+.\target\release\pawdesk.exe --verify
+```
+
+`--verify` 在单独的 `verification` 目录使用模拟输入检查画面和设置，输出桌宠画布与 JSON 结果。普通运行不导出画面。开发时可用 `--settings` 打开设置。维护者发布说明见 [发布指南](docs/RELEASE.md)。
+
+## 致谢
+
+猫咪、外设和音效由 [Chingyim / Clack Clack](https://github.com/Chingyim/Clack-Clack) 授权使用，详见[素材与署名](ASSETS.md)。PawDesk 的程序、设置和版本发布由本项目独立维护。

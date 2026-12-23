@@ -1,0 +1,39 @@
+{
+  "zh": {
+    "swap": "我的猫咪",
+    "empty": "还没有收藏",
+    "cats": "选择与管理猫咪…",
+    "modes": "互动模式",
+    "desk": "键盘与鼠标",
+    "prefs": "打开设置…",
+    "hide": "显示 / 隐藏",
+    "rest": "暂停互动",
+    "privacy": "隐私模式",
+    "through": "鼠标穿透",
+    "reset": "找回猫咪",
+    "restart": "重启桌宠",
+    "exit": "退出 PawDesk",
+    "next": "换下一只",
+    "demo": "试试键盘（Esc 结束）",
+    "top": "保持置顶",
+    "mirror": "左右镜像",
+    "bubbles": "按键气泡",
+    "breeds": {
+      "black": "黑猫",
+      "wangcai": "白猫",
+      "siamese": "暹罗猫",
+      "tuxedo": "奶牛猫",
+      "huangzongzi": "黄粽子",
+      "golden": "金渐层",
+      "silver": "银渐层",
+      "ragdoll": "布偶猫",
+      "lioncat": "狮子猫",
+      "calico": "三花猫",
+      "lihua": "狸花猫",
+      "bengal": "豹猫",
+      "amshort": "美短虎斑",
+      "bluewhite": "蓝白猫",
+      "blue": "蓝猫"
+    }
+  }
+}

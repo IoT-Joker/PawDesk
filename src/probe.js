@@ -1,0 +1,49 @@
+// This script is injected exclusively for isolated desktop self tests.
+(()=>{
+ const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+ const until=async f=>{for(let n=0;n<180;n++){if(f())return;await wait(42)}throw Error("Timeout "+f)};
+ const report=(phase,details,png=null)=>window.__TAURI__.core.invoke('probe_report',{phase,details,png});
+ const fail=e=>report('error',{message:String(e?.stack||e).slice(0,650)}).catch(()=>{});
+ const test=window.__pawTest={fail};
+ addEventListener('error',e=>fail(e.error||e.message));
+ addEventListener('unhandledrejection',e=>fail(e.reason));
+ addEventListener('DOMContentLoaded',()=>{(async()=>{
+   if(location.pathname.endsWith("settings.html")){
+     const q=s=>document.querySelector(s);
+     await until(()=>document.body.dataset.pageReady);
+     const count=document.querySelectorAll('[data-pick]').length;
+     if(count!==15)throw Error('Missing coats');
+     for(const target of ['general','input','desktop','timer','update','cats']){
+        q('#nav-'+target).click();await wait(65);
+        if(q('#'+target).hidden || q('#pages').scrollWidth>q('#pages').clientWidth+1)throw Error('Page overflow '+target)
+     }
+     const key=q('#followKeycaps');key.click();await until(()=>key.getAttribute('aria-checked')==='false');key.click();
+     await until(()=>key.getAttribute('aria-checked')==='true');
+     q('[data-star="wangcai"]').click();
+     await until(()=>q('[data-star="wangcai"]').getAttribute('aria-pressed')==='true');
+     q('[data-pick="wangcai"]').click();
+     await until(()=>q('[data-pick="wangcai"]').getAttribute('aria-pressed')==='true');
+     if(!q('[data-check]')||q('#autoUpdate').getAttribute('aria-checked')!=='false')throw Error('Expected isolated update control');
+     await report('panel',{count,pages:6,toggle:true,starred:true,selected:'wangcai',checkButton:true});
+     return
+   }
+   const canvas=document.querySelector('#pet');
+   const shot=async(name,condition)=>{
+       await until(()=>test.pose&&condition(test.pose));await wait(name==='mouse'?70:name==='swap'?1620:235);
+       const alpha=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;
+       let visible=0;for(let n=3;n<alpha.length;n+=4)if(alpha[n]>20)visible++;
+       if(visible<1000||visible>canvas.width*canvas.height*.85)throw Error('Unexpected canvas coverage');
+       await report(name,{visible,...test.pose},canvas.toDataURL().split(',')[1])
+   };
+   await shot('idle',p=>p.mode==='desk');
+   await shot('a',p=>p.press.join()==='43');
+   await shot('l',p=>p.press.join()==='51');
+   await shot('pair',p=>p.press.join()==='43,51');
+   await shot('protected',p=>p.blocked&&!p.press.length);
+   await shot('mouse',p=>p.side&&p.scroll);
+   await shot('anonymous',p=>p.anon);
+   await shot('swap',p=>p.swapping);
+   await shot('game',p=>p.mode==='game'&&p.pad);
+   await shot('dj',p=>p.mode==='dj'&&p.audio);
+ })().catch(fail)})
+})();
