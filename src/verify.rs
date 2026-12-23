@@ -3,7 +3,10 @@ use super::*;
 use base64::{engine::general_purpose::STANDARD, Engine};
 
 pub fn simulate(frame: &mut Value, step: u8) {
-    frame["cursor"] = json!({"x":252,"y":216});
+    // Keep the simulated pointer away from the pet during the idle interval.
+    if step != 0 {
+        frame["cursor"] = json!({"x":252,"y":216});
+    }
     match step {
         1 => frame["capLights"] = json!([43]),
         2 => frame["capLights"] = json!([51]),
@@ -48,7 +51,8 @@ pub fn run(app: AppHandle) {
     thread::spawn(move || {
         let state = app.state::<Local>();
         let check = |name: &str| -> Result<(), String> {
-            for _ in 0..130 {
+            let attempts = if name == "main-sleep" { 560 } else { 130 };
+            for _ in 0..attempts {
                 for w in ["main", "settings"] {
                     if let Ok(s) = fs::read_to_string(state.root.join(format!("{w}-error.json"))) {
                         return Err(s);
@@ -68,6 +72,7 @@ pub fn run(app: AppHandle) {
             {
                 return Err("Tray or hit regions missing".into());
             }
+            check("main-sleep")?;
             for (i, name) in ["a", "l", "pair", "protected", "mouse", "anonymous"]
                 .iter()
                 .enumerate()

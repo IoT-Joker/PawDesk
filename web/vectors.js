@@ -2,7 +2,7 @@
 // are stored in the bundled JSON files. All transforms stay in stage units.
 'use strict';
 (() => {
-  const library = new Map();
+  const pending = new Map();
   const paths = new WeakMap();
   const patterns = new Map();
   let scratch;
@@ -26,11 +26,16 @@
     return response.json();
   }
   function load(name) {
-    if (!library.has(name)) {
-      const pending = read(name).catch(error => { library.delete(name); throw error });
-      library.set(name, pending);
+    // Share a single read across a batch of layers. The finished images have
+    // their own cache, so don't pin all the source books for the whole session.
+    if (!pending.has(name)) {
+      pending.set(name, read(name).finally(() => pending.delete(name)));
     }
-    return library.get(name);
+    return pending.get(name);
+  }
+  function release() {
+    patterns.clear();
+    scratch = null;
   }
 
   function path(shape) {
@@ -138,5 +143,5 @@
       c.restore();
     };
   }
-  window.PawVectors = {layer, pair, load, render};
+  window.PawVectors = {layer, pair, load, render, release};
 })();

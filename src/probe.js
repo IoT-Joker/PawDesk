@@ -33,10 +33,18 @@
        const alpha=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;
        let visible=0;for(let n=3;n<alpha.length;n+=4)if(alpha[n]>20)visible++;
        if(visible<1000||visible>canvas.width*canvas.height*.85)throw Error('Unexpected canvas coverage');
-       await report(name,{visible,firstSwapMs:test.firstSwapMs,...test.pose},canvas.toDataURL().split(',')[1])
+       await report(name,{visible,firstSwapMs:test.firstSwapMs,sleepFps:test.sleepFps,wakeMs:test.wakeMs,...test.pose},canvas.toDataURL().split(',')[1])
    };
    await shot('idle',p=>p.mode==='desk');
-   await shot('a',p=>p.press.join()==='43');
+   await wait(25500);
+   await until(()=>test.pose.resting);
+   const at=performance.now(),frames=test.paints;
+   await wait(2100);
+   test.sleepFps=(test.paints-frames)*1000/(performance.now()-at);
+   if(test.sleepFps<2||test.sleepFps>11)throw Error('Sleep pacing '+test.sleepFps);
+   await shot('sleep',p=>p.resting&&p.delay>0,0);
+   await shot('a',p=>p.press.join()==='43'&&!p.resting&&p.delay===0);
+   if(!Number.isFinite(test.wakeMs))throw Error('Missing wake measurement');
    await shot('l',p=>p.press.join()==='51');
    await shot('pair',p=>p.press.join()==='43,51');
    await shot('protected',p=>p.blocked&&!p.press.length);

@@ -13,6 +13,19 @@
  let controller=new Pad(),music=new Mixer(),transition=null;
  let nextRegions=0,first=true;
  const localKeys=new Set(),sounds=new Map();
+ const clock=new PawClock.FrameClock(draw);
+ let resting=false,interactiveUntil=0;
+ function wake(){
+    if(hidden)return;
+    interactiveUntil=performance.now()+240;
+    clock.request()
+ }
+ function rest(value){
+    if(resting===value)return;
+    resting=value;
+    if(value)PawArt.trim(cat,gearKeys());
+    invoke('set_idle_memory',{resting:value}).catch(()=>{})
+ }
  const blocked=()=>hidden||prefs.paused||prefs.privacyMode||frame.systemPrivacy||frame.privacy||frame.paused;
  const scale=()=>prefs.scale*.84,sign=()=>prefs.mirrorMode?-1:1;
  const px=x=>230+sign()*(x-230)*scale(),py=y=>405+(y-405)*scale();
@@ -25,6 +38,8 @@
     return {name,caps:keys[id],lang:keys['board-'+lang]?lang:'us'}
  }
  const gear=()=>prefs.workMode==='desk'?board().name:prefs.workMode==='dj'?'dj':'pad-'+prefs.gamepadStyle;
+ const mouseKeys=Object.keys(images).filter(id=>id.startsWith('mouse-'));
+ const gearKeys=()=>prefs.workMode==='desk'?[gear(),...mouseKeys]:prefs.workMode==='dj'?['dj','dj-lit']:[gear()];
  function regions(){
     const s=scale();
     const area=(kind,x,y,w,h)=>({kind,x:px(sign()<0?x+w:x),y:py(y),width:s*w,height:s*h});
@@ -40,7 +55,7 @@
     const d=window.devicePixelRatio||1;
     cv.width=Math.round(innerWidth*d);cv.height=Math.round(innerHeight*d);
     document.body.style.background=prefs.streamBackground==='green'?'#00ff00':'transparent';
-    regions()
+    regions();wake()
  }
  function click(type){
     if(!prefs[type+'Sound']||hidden||prefs.paused||prefs.privacyMode||window.__pawTest)return;
@@ -55,9 +70,14 @@
     frame={...frame,capLights:[],typingActive:false,buttons:[],pulses:[]}
  }
  function input(data){
+    const prior=frame;
     frame=data;
     if(hidden||prefs.workMode!=='desk')return;
     const next=demo?[...localKeys]:prefs.followKeycaps?data.capLights||[]:[];
+    if(window.__pawTest&&resting&&next.length)window.__pawTest.wakeAt=performance.now();
+    if(demo||data.pulses?.length||next.length||desk.down.size||data.buttons?.length||desk.buttons.length||
+       data.cursor?.x!==prior.cursor?.x||data.cursor?.y!==prior.cursor?.y||
+       ['typingActive','capsLock','systemPrivacy','inputLayout','privacy','paused'].some(key=>data[key]!==prior[key]))wake();
     if((data.typingActive&&!desk.anon)||next.some(key=>!desk.down.has(key)))click('keyboard');
     if(data.pulses?.some(p=>p.code.startsWith('Mouse')))click('mouse');
     desk.feed({...data,capLights:next,typingActive:data.typingActive&&!demo},prefs,board(),performance.now());
@@ -83,14 +103,15 @@
        const film=animate&&p.handoverAnimation?handover(old,cat):null;
        swap=film;
        Promise.all([prepareCat(cat),film?.ready]).then(()=>{
-         if(film&&swap===film)film.start=performance.now()
+         if(film&&swap===film)film.start=performance.now();
+         wake()
        }).catch(error=>{
          if(swap===film)swap=null;
          if(window.__pawTest)window.__pawTest.fail(error);
          invoke('diag_note',{note:'coat or handover artwork unavailable'})
        })
     }
-    prepare([gear()]);fit()
+    prepare(gearKeys()).then(wake);fit()
  }
  function dot(x,y,r,col){
     c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.fillStyle=col;c.fill()
@@ -245,12 +266,13 @@
     }
  }
  function draw(now){
-    requestAnimationFrame(draw);
     if(hidden)return;
-    const mode=prefs.workMode,fast=!!(desk.p.active||desk.down.size||desk.bubbles.length||desk.anon||
+    const mode=prefs.workMode,fast=!!(now<interactiveUntil||desk.p.active||desk.down.size||desk.bubbles.length||desk.anon||
       desk.mouseUntil>now||desk.taps.size||swap||transition||levels.playing||pad.connected||demo);
-    if(!first&&now-last<(fast?13:31))return;
-    const dt=first?1/60:Math.min(.1,(now-last)/1000);first=false;last=now;
+    if(!first&&now-last<13)return 0;
+    // Don't apply a long sleep interval to a key that just arrived.
+    const dt=first?1/60:Math.min(now<interactiveUntil ? .035 : .15,(now-last)/1000);
+    first=false;last=now;
     let p=desk.tick(now,dt,prefs,board());
     if(mode!=='desk'){
        const idle=p;
@@ -277,9 +299,17 @@
        nextRegions=now+110;regions()
     }
     if(!beat||now-beat>4500){beat=now;invoke('renderer_heartbeat')}
-    if(window.__pawTest)window.__pawTest.pose={press:[...desk.down.keys()],mode,cat,blocked:frame.systemPrivacy,
+    const delay=PawClock.interval(desk,now,fast,prefs.reducedMotion);
+    rest(delay>0&&desk.p.sleep&&now-desk.lastAction>26200);
+    const test=window.__pawTest;
+    if(test){
+       test.paints=(test.paints||0)+1;
+       if(test.wakeAt!==undefined&&test.wakeMs===undefined&&desk.down.size)test.wakeMs=performance.now()-test.wakeAt;
+       test.pose={resting,delay,press:[...desk.down.keys()],mode,cat,blocked:frame.systemPrivacy,
        scroll:desk.scroll>now,side:desk.buttons.includes('MouseBack'),anon:desk.anon,pad:!!pad.a,audio:!!levels.playing,
        swapping:!!swap,swapTime:swap?.start?now-swap.start:0,moving:!!effect,switchTime:transition?now-transition.start:0}
+    }
+    return delay
  }
  function endDemo(){if(!demo)return;demo=false;reset();invoke('end_demo')}
  const byCode=(e)=>{
@@ -297,12 +327,13 @@
  });
  cv.onpointerdown=e=>{if(e.button===0)drag=[e.screenX,e.screenY]};
  cv.onpointermove=e=>{
+   if(!hover&&prefs.hoverFade)wake();
    hover=true;
    if(drag&&e.buttons===1&&Math.hypot(e.screenX-drag[0],e.screenY-drag[1])>4){
       drag=null;invoke('begin_drag')
    }
  };
- cv.onpointerleave=()=>{hover=false};
+ cv.onpointerleave=()=>{hover=false;if(prefs.hoverFade)wake()};
  cv.onpointerup=cv.onpointercancel=()=>{drag=null};
  cv.ondblclick=()=>invoke('open_settings');
  cv.oncontextmenu=e=>{e.preventDefault();invoke('show_pet_menu')};
@@ -310,15 +341,19 @@
  window.addEventListener('resize',fit);
  await Promise.all([
    listen('pet-input',e=>input(e.payload)),
-   listen('gamepad-frame',e=>{if(!prefs.paused)pad=e.payload}),
-   listen('dj-audio',e=>{if(!prefs.paused){levels=e.payload;if(levels.beat&&levels.playing)music.beat(levels)}}),
+   listen('gamepad-frame',e=>{if(!prefs.paused){pad=e.payload;wake()}}),
+   listen('dj-audio',e=>{if(!prefs.paused){levels=e.payload;if(levels.playing)wake();if(levels.beat&&levels.playing)music.beat(levels)}}),
    listen('pet-settings',e=>choose(e.payload)),
    listen('pet-dpi-changed',fit),
    listen('pet-action',({payload:a})=>{
-      if(a==='hide'||a==='show'){hidden=a==='hide';swap=null;transition=null;reset();pad={};levels={};endDemo()}
-      if(a==='keyboard-demo'){demo=true;window.focus();reset()}
+      if(a==='hide'||a==='show'){
+         hidden=a==='hide';swap=null;transition=null;reset();pad={};levels={};endDemo();
+         rest(hidden);
+         if(hidden)clock.stop();else{first=true;clock.start();wake()}
+      }
+      if(a==='keyboard-demo'){demo=true;window.focus();reset();wake()}
    })
  ]);
- await Promise.all([prepareCat(cat),prepare([gear(),'dj','dj-lit','pad-classic',...Object.keys(images).filter(id=>id.startsWith('mouse-'))])]);
- fit();requestAnimationFrame(draw);
+ await Promise.all([prepareCat(cat),prepare(gearKeys())]);
+ fit();if(!hidden)clock.start();else rest(true);
 })().catch(e=>{console.error(e);window.__TAURI__.core.invoke('diag_note',{note:'render failed'});if(window.__pawTest)window.__pawTest.fail(e)});

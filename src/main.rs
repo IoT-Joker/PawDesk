@@ -20,7 +20,7 @@ use std::{
     path::PathBuf,
     sync::{
         atomic::{AtomicBool, Ordering},
-        Mutex, MutexGuard,
+        Arc, Mutex, MutexGuard,
     },
     thread,
     time::{Duration, Instant},
@@ -41,7 +41,7 @@ struct Local {
     menu_dirty: AtomicBool,
     health: desktop::Health,
     updates: update::Updates,
-    prefs: Mutex<Value>,
+    prefs: Mutex<Arc<Value>>,
     regions: Mutex<Value>,
     hidden: AtomicBool,
     covered: AtomicBool,
@@ -51,7 +51,7 @@ struct Local {
     root: PathBuf,
 }
 impl Local {
-    fn prefs(&self) -> MutexGuard<'_, Value> {
+    fn prefs(&self) -> MutexGuard<'_, Arc<Value>> {
         self.prefs.lock().unwrap_or_else(|e| e.into_inner())
     }
     fn regions(&self) -> MutexGuard<'_, Value> {
@@ -78,7 +78,7 @@ fn apply(app: &AppHandle, patch: Value) -> Result<Value, String> {
     let next = {
         let mut current = st.prefs();
         let next = settings::update(&current, &patch, &st.path)?;
-        *current = next.clone();
+        *current = Arc::new(next.clone());
         next
     };
     if patch.get("alwaysOnTop").is_some() {
@@ -95,12 +95,12 @@ fn apply(app: &AppHandle, patch: Value) -> Result<Value, String> {
 }
 #[tauri::command]
 fn get_state(state: State<Local>) -> Value {
-    json!({"hidden":state.invisible(),"version":env!("CARGO_PKG_VERSION"),"settings":*state.prefs(),"input":input::initial()})
+    json!({"hidden":state.invisible(),"version":env!("CARGO_PKG_VERSION"),"settings":**state.prefs(),"input":input::initial()})
 }
 #[tauri::command]
 fn get_settings_state(state: State<Local>) -> Value {
     let prefs = state.prefs();
-    json!({"settings":*prefs,"status":input::status(prefs["paused"]==true,keycaps::enabled(&prefs))})
+    json!({"settings":**prefs,"status":input::status(prefs["paused"]==true,keycaps::enabled(&prefs))})
 }
 #[tauri::command]
 fn update_settings(app: AppHandle, patch: Value) -> Result<Value, String> {
@@ -113,6 +113,33 @@ fn set_hit_regions(state: State<Local>, regions: Value) -> Result<(), String> {
     }
     *state.regions() = regions;
     Ok(())
+}
+#[tauri::command]
+fn set_idle_memory(window: WebviewWindow, resting: bool) {
+    if window.label() != "main" {
+        return;
+    }
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        ICoreWebView2_19, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW,
+        COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
+    };
+    use windows::core::Interface;
+    // Only on transitions, never per frame. Older runtimes keep the normal policy.
+    let _ = window.with_webview(move |view| {
+        // SAFETY: Tauri invokes this closure on the owning UI thread with a live controller.
+        let Ok(core) = (unsafe { view.controller().CoreWebView2() }) else {
+            return;
+        };
+        if let Ok(core) = core.cast::<ICoreWebView2_19>() {
+            let level = if resting {
+                COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW
+            } else {
+                COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL
+            };
+            // SAFETY: The COM interface is valid for this callback and level is a WebView2 enum.
+            let _ = unsafe { core.SetMemoryUsageTargetLevel(level) };
+        }
+    });
 }
 #[tauri::command]
 fn renderer_heartbeat(window: WebviewWindow, state: State<Local>) {
@@ -557,7 +584,7 @@ fn run(root: PathBuf, smoke: bool) -> Result<(), Box<dyn std::error::Error>> {
         prefs["followKeycaps"] = json!(true);
     }
     let local = Local {
-        prefs: Mutex::new(prefs),
+        prefs: Mutex::new(Arc::new(prefs)),
         path,
         menu_dirty: AtomicBool::new(false),
         health: desktop::Health::default(),
@@ -578,6 +605,7 @@ fn run(root: PathBuf, smoke: bool) -> Result<(), Box<dyn std::error::Error>> {
             update_settings,
             set_hit_regions,
             renderer_heartbeat,
+            set_idle_memory,
             end_demo,
             diag_note,
             pet_hidden,

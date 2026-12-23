@@ -10,7 +10,9 @@
   <img src="docs/dj.png" width="32%" alt="打碟的异瞳白猫">
 </p>
 
-## 体积优化
+## 资源占用
+
+0.1.3 在键鼠互动和换班时保持快速刷新。停止操作后逐步降低绘制频率，打盹时保留呼吸和摆尾，收到输入就请求下一帧。隐藏时停止绘制。程序只预载当前模式需要的外设，打盹或隐藏时清理不用的图层，并向支持此功能的 WebView2 请求低内存模式。再次互动时恢复常规内存策略。
 
 0.1.2 将日常图层、弯爪和双猫交接改为矢量素材。画面随 EXE 打包，切换猫咪不用联网下载素材。键盘、手柄和打碟台会按需绘制并缓存。
 
@@ -49,13 +51,14 @@
 ```powershell
 node tools/check-assets.cjs
 node tools/check-motion.cjs
+node tools/check-clock.cjs
 cargo test --release --locked
 cargo clippy --all-targets --release --locked -- -D warnings
 cargo build --release --locked
 .\target\release\pawdesk.exe --verify
 ```
 
-`--verify` 在单独的 `verification` 目录使用模拟输入检查画面和设置，输出桌宠画布与 JSON 结果。普通运行不导出画面。开发时可用 `--settings` 打开设置。维护者发布说明见 [发布指南](docs/RELEASE.md)。
+`--verify` 在单独的 `verification` 目录使用模拟输入检查画面和设置，输出桌宠画布与 JSON 结果。开头会静置约 28 秒，检测打盹时的绘制频率和第一次按键的唤醒耗时。普通运行不导出画面。开发时可用 `--settings` 打开设置。维护者发布说明见 [发布指南](docs/RELEASE.md)。
 
 ## 致谢
 

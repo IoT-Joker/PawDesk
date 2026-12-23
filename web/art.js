@@ -5,7 +5,7 @@
   const loaded=new Map();
   const recent=[];
   const bends=new Map();
-  let curled;
+  const curled=new Map();
   async function load(key){
     if(!images[key])return;
     if(!loaded.has(key)){
@@ -23,19 +23,37 @@
     if(seen!==-1)recent.splice(seen,1);
     recent.push(id);
     if(recent.length>2){
-      const prefix=recent.shift()+'-';
+      const oldest=recent.shift(),prefix=oldest+'-';
+      curled.delete(oldest);
       for(const key of loaded.keys())if(key.startsWith(prefix))loaded.delete(key);
     }
     const pieces=prepare(['face','blink','down','leftlook','rightlook','body','tail','chest','left','right'].map(name=>id+'-'+name));
-    return Promise.all([pieces,PawVectors.load('paws').then(book=>{curled=book})])
+    if(!curled.has(id)){
+      const ready=PawVectors.load('paws').then(book=>{
+        if(!recent.includes(id))return;
+        // Keep the 48 poses of this coat and only the operations they use.
+        const poses=book.items[id],ops=[];
+        for(const pose of poses)for(const index of pose)ops[index]=book.ops[index];
+        curled.set(id,{poses,ops});
+      });
+      return Promise.all([pieces,ready])
+    }
+    return pieces
   }
-  function bentPaw(pose){
+  function trim(id,gear){
+    recent.splice(0,recent.length,id);
+    for(const key of loaded.keys())if(!key.startsWith(id+'-')&&!gear.includes(key))loaded.delete(key);
+    for(const key of curled.keys())if(key!==id)curled.delete(key);
+    bends.clear();
+    PawVectors.release()
+  }
+  function bentPaw(book,pose){
     if(!bends.has(pose)){
       const tile=document.createElement('canvas');
       tile.width=200;tile.height=256;
       const c=tile.getContext('2d',{willReadFrequently:true});
       c.setTransform(2,0,0,2,100,32);
-      PawVectors.render(c,curled,pose);
+      PawVectors.render(c,book,pose);
       if(bends.size>=12)bends.delete(bends.keys().next().value);
       bends.set(pose,tile)
     }
@@ -89,15 +107,15 @@
     const pull=i?0:Math.min(1,p.grip/.85)*Math.max(0,Math.min(1,(-dx-8)/42));
     // A tightly tucked paw doubles back on itself. Select a bent silhouette
     // by reach, then align its two anchors without distorting the outline.
-    const poses=curled?.items[id],sign=i?-1:1;
-    if(poses&&fold>.18&&pull<.12&&dy>26&&dy<98&&Math.abs(dx)<43){
+    const book=curled.get(id),sign=i?-1:1;
+    if(book&&fold>.18&&pull<.12&&dy>26&&dy<98&&Math.abs(dx)<43){
       const col=Math.max(0,Math.min(2,Math.round((dx*sign-6)/8)));
       const row=Math.max(0,Math.min(7,Math.round((dy-38)/8)));
       const scale=Math.hypot(dx,dy)/Math.hypot(6+col*8,38+row*8);
       c.save();c.translate(a,b);
       c.rotate(Math.atan2(dy,dx)-Math.atan2(38+row*8,sign*(6+col*8)));
       c.scale(scale,scale);
-      c.drawImage(bentPaw(poses[i*24+row*3+col]),-50,-16,100,128);
+      c.drawImage(bentPaw(book,book.poses[i*24+row*3+col]),-50,-16,100,128);
       c.restore();return
     }
     const radius=.26*Math.sqrt(Math.max(0,9604-(dx*dx+dy*dy)*.25))/Math.max(1,Math.hypot(dx,dy));
@@ -164,5 +182,5 @@
     face(c,id,pose,p.gaze.x,p.gaze.y,p.ears,p.closed);
     c.restore()
   }
-  window.PawArt={cats,prepare,prepareCat,sprite,face,portrait,rear,front};
+  window.PawArt={cats,prepare,prepareCat,trim,sprite,face,portrait,rear,front};
 })();
