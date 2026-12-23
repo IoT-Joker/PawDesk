@@ -566,7 +566,11 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     }
     Ok(())
 }
-fn run(root: PathBuf, smoke: bool) -> Result<(), Box<dyn std::error::Error>> {
+fn run(
+    root: PathBuf,
+    smoke: bool,
+    updates: update::Updates,
+) -> Result<(), Box<dyn std::error::Error>> {
     fs::create_dir_all(&root)?;
     let path = root.join("settings.json");
     let mut prefs = if smoke {
@@ -588,7 +592,7 @@ fn run(root: PathBuf, smoke: bool) -> Result<(), Box<dyn std::error::Error>> {
         path,
         menu_dirty: AtomicBool::new(false),
         health: desktop::Health::default(),
-        updates: update::Updates::default(),
+        updates,
         regions: Mutex::new(Value::Null),
         hidden: AtomicBool::new(false),
         covered: AtomicBool::new(false),
@@ -656,6 +660,7 @@ fn main() {
                 .as_millis()
         ));
     }
+    let updates = update::Updates::default();
     let _guard = if !smoke {
         match fs::OpenOptions::new()
             .write(true)
@@ -679,7 +684,7 @@ fn main() {
                         return;
                     }
                 }
-                if update::apply_pending(&dir, &lock) {
+                if updates.before_launch(&dir, &lock) {
                     return;
                 }
                 Some(lock)
@@ -692,7 +697,7 @@ fn main() {
     } else {
         None
     };
-    if let Err(e) = run(root, smoke) {
+    if let Err(e) = run(root, smoke, updates) {
         let _ = fs::write(dir.join("startup-error.txt"), e.to_string());
         std::process::exit(1);
     }

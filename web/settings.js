@@ -150,7 +150,7 @@
  const progress=create('progress',{max:100,value:0});
  const currentLabel=create('h3',{}),message=create('p',{});
  pages.update.append(create('div',{id:'updateBox'},create('img',{src:'mark.png',alt:''}),create('div',{className:'space'},currentLabel,message,progress,updateActions)),
-    title('更新方式'),toggle('autoUpdate','后台自动更新','启动约 12 秒后首次检查，此后每 6 小时检查。通过校验后下次启动自动切换。'),
+    title('更新方式'),toggle('autoUpdate','自动更新','启动前检查 GitHub，有新版就先更新再显示桌宠。运行中每 6 小时后台检查，不会强制重启。'),
     title('关于 PawDesk'),create('p',{},'猫爪桌面 · Windows x64 · 猫咪、外设及音效来自 Chingyim 的 Clack Clack'),create('p',{},'更新仅来自 IoT-Joker / PawDesk 的 GitHub Releases。版本清单使用 Ed25519 验签，程序文件核对大小与 SHA-256。'),
     group(btn('查看 GitHub 仓库',()=>invoke('open_link'))),
     tip('更新不会安装系统服务，也不会上传按键、声音或你的偏好。若网络不可用，现有版本可继续运行。'));

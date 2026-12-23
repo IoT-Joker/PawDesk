@@ -263,6 +263,89 @@ fn store_asset(path: &Path, data: &[u8]) -> Result<(), String> {
     }
     done.map_err(|e| e.to_string())
 }
+// Startup uses the same authenticated manifest and payload as the settings UI.
+// A worker may outlive its deadline (e.g. blocked DNS), but can never write files.
+const CHECK_WAIT: Duration = Duration::from_secs(5);
+const DOWNLOAD_WAIT: Duration = Duration::from_secs(45);
+const PERIOD: Duration = Duration::from_secs(6 * 3600);
+
+fn bounded<T: Send + 'static>(
+    timeout: Duration,
+    work: impl FnOnce(Instant) -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    let deadline = Instant::now() + timeout;
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    thread::Builder::new()
+        .name("pawdesk-startup-update".into())
+        .spawn(move || {
+            let _ = tx.send(work(deadline));
+        })
+        .map_err(|e| e.to_string())?;
+    rx.recv_timeout(deadline.saturating_duration_since(Instant::now()))
+        .map_err(|_| "启动检查超时，已继续运行本地版本".to_string())?
+}
+
+fn latest() -> Result<(Release, Vec<u8>), String> {
+    let raw = bytes(
+        "github.com",
+        &format!("/{CHANNEL}/releases/latest/download/latest.json"),
+        META_LIMIT,
+    )?;
+    Ok((verify(&raw)?, raw))
+}
+
+fn download(
+    release: &Release,
+    mut progress: impl FnMut(u64) -> Result<(), String>,
+) -> Result<Vec<u8>, String> {
+    let path = format!("/{CHANNEL}/releases/download/v{}/PawDesk.exe", release.tag);
+    let mut data = Vec::with_capacity(release.size as usize);
+    get("github.com", &path, release.size, |chunk| {
+        data.extend_from_slice(chunk);
+        progress(data.len() as u64 * 100 / release.size)
+    })?;
+    if !release.matches(&data) {
+        return Err("下载的文件未通过大小或 SHA-256 校验".into());
+    }
+    Ok(data)
+}
+
+fn stage(
+    dir: &Path,
+    raw: &[u8],
+    data: &[u8],
+    check: impl Fn() -> Result<(), String>,
+) -> Result<(), String> {
+    check()?;
+    fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    store_asset(&dir.join("PawDesk.next"), data)?;
+    check()?;
+    // This file is the commit marker. apply_pending re-reads and verifies both files.
+    store_asset(&dir.join("latest.json"), raw)
+}
+
+fn startup_check(dir: &Path) -> Result<(), String> {
+    let (release, raw) = bounded(CHECK_WAIT, |_| latest())?;
+    if !release.newer() {
+        return Ok(());
+    }
+    if let Ok((cached, _)) = pending(dir) {
+        if version(&cached.tag)? >= version(&release.tag)? {
+            return Ok(());
+        }
+    }
+    let data = bounded(DOWNLOAD_WAIT, move |deadline| {
+        download(&release, |_| {
+            if Instant::now() < deadline {
+                Ok(())
+            } else {
+                Err("下载更新超时".into())
+            }
+        })
+    })?;
+    stage(dir, &raw, &data, || Ok(()))
+}
+
 fn fetch(app: &AppHandle) -> Result<Value, String> {
     let st = app.state::<Local>();
     let u = &st.updates;
@@ -277,27 +360,18 @@ fn fetch(app: &AppHandle) -> Result<Value, String> {
             Ok(())
         }
     };
-    let raw = bytes(
-        "github.com",
-        &format!("/{CHANNEL}/releases/latest/download/latest.json"),
-        META_LIMIT,
-    )?;
+    let (release, raw) = latest()?;
     check()?;
-    let release = verify(&raw)?;
     if !release.newer() {
         return Ok(json!({"state":"current","version":CURRENT}));
     }
-    let path = format!("/{CHANNEL}/releases/download/v{}/PawDesk.exe", release.tag);
-    let mut data = Vec::with_capacity(release.size as usize);
     let mut percent = 0;
     u.set(
         app,
         json!({"state":"downloading","version":release.tag,"percent":0}),
     );
-    get("github.com", &path, release.size, |chunk| {
+    let data = download(&release, |new_percent| {
         check()?;
-        data.extend_from_slice(chunk);
-        let new_percent = data.len() as u64 * 100 / release.size;
         if new_percent != percent {
             percent = new_percent;
             u.set(
@@ -307,14 +381,7 @@ fn fetch(app: &AppHandle) -> Result<Value, String> {
         }
         Ok(())
     })?;
-    if !release.matches(&data) {
-        return Err("下载的文件未通过大小或 SHA-256 校验".into());
-    }
-    check()?;
-    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    store_asset(&dir.join("PawDesk.next"), &data)?;
-    check()?;
-    store_asset(&dir.join("latest.json"), &raw)?;
+    stage(&dir, &raw, &data, check)?;
     Ok(ready_status(&release))
 }
 fn start(app: AppHandle) {
@@ -368,14 +435,21 @@ pub fn schedule(app: AppHandle) {
         if let Ok((r, _)) = pending(&dir) {
             st.updates.set(&app, ready_status(&r));
         }
-        thread::sleep(Duration::from_secs(12));
+        // Retry a failed startup check in the background. A successful check
+        // must not trigger a second network request just after the window appears.
+        let retry = st.updates.status.lock().unwrap()["state"] == "error";
+        thread::sleep(if retry {
+            Duration::from_secs(60)
+        } else {
+            PERIOD
+        });
         while st.running.load(Ordering::Relaxed) {
             if st.prefs()["autoUpdate"] == true
                 && st.updates.status.lock().unwrap()["state"] != "ready"
             {
                 start(app.clone());
             }
-            thread::sleep(Duration::from_secs(6 * 3600));
+            thread::sleep(PERIOD);
         }
     });
 }
@@ -386,24 +460,51 @@ pub fn ready(st: &Local) {
     }
 }
 
+// Only the child launched by a swap may skip its own manifest. A later tray
+// restart can inherit --after-update, so the argument alone isn't sufficient.
+fn installing(dir: &Path, tag: Option<&str>) -> bool {
+    tag.is_some_and(|tag| {
+        small_read(&dir.join("latest.json"), META_LIMIT)
+            .and_then(|raw| verify(&raw))
+            .is_ok_and(|r| r.tag == tag)
+    })
+}
+
+impl Updates {
+    // Called while holding the portable instance lock and before any WebView exists.
+    pub fn before_launch(&self, base: &Path, guard: &fs::File) -> bool {
+        let root = base.join("runtime");
+        let dir = root.join("updates");
+        let child =
+            std::env::args().find_map(|arg| arg.strip_prefix("--after-update=").map(str::to_owned));
+        if installing(&dir, child.as_deref()) {
+            return false;
+        }
+        let manual = fs::remove_file(dir.join("manual")).is_ok();
+        let automatic = settings::load(&root.join("settings.json"))["autoUpdate"] == true;
+        if !automatic && !manual {
+            return false;
+        }
+        if automatic && !manual {
+            let state = match startup_check(&dir) {
+                Ok(()) => json!({"state":"current","version":CURRENT}),
+                Err(e) => json!({"state":"error","message":e}),
+            };
+            *self.status.lock().unwrap() = state;
+        }
+        // A previously verified download is also usable when GitHub is offline.
+        apply_pending(base, guard)
+    }
+}
+
 // Run only after acquiring the single-instance lock. No shell, installer, registry
 // or elevation is needed. The previous executable remains available for rollback.
-pub fn apply_pending(base: &Path, guard: &fs::File) -> bool {
+fn apply_pending(base: &Path, guard: &fs::File) -> bool {
     let root = base.join("runtime");
     let dir = root.join("updates");
-    if !dir.join("latest.json").exists() {
-        return false;
-    }
-    let manual = fs::remove_file(dir.join("manual")).is_ok();
-    if !manual && settings::load(&root.join("settings.json"))["autoUpdate"] != true {
-        return false;
-    }
     let Ok((r, data)) = pending(&dir) else {
         return false;
     };
-    if std::env::args().any(|s| s == format!("--after-update={}", r.tag)) {
-        return false;
-    }
     let Ok(exe) = std::env::current_exe() else {
         return false;
     };
@@ -416,6 +517,7 @@ pub fn apply_pending(base: &Path, guard: &fs::File) -> bool {
         failure(&err);
         return false;
     }
+    drop(data);
     // Both renames are on the same volume. Roll back if the second one fails.
     if let Err(e) = fs::rename(&exe, &prev) {
         failure(&e.to_string());
@@ -515,6 +617,60 @@ mod tests {
             assert!(!verify_with(&v, &k).unwrap().newer());
         }
         assert!(version("0.10.0").unwrap() > version("0.9.1").unwrap());
+    }
+    #[test]
+    fn startup_obeys_deadline_even_if_worker_is_blocked() {
+        let (send, wait) = std::sync::mpsc::channel();
+        let started = Instant::now();
+        let result = bounded(Duration::from_millis(25), move |_| {
+            let _ = wait.recv_timeout(Duration::from_secs(4));
+            Ok("late result")
+        });
+        assert!(result.is_err());
+        assert!(started.elapsed() < Duration::from_secs(2));
+        let _ = send.send(());
+        assert_eq!(bounded(Duration::from_secs(2), |_| Ok(42)).unwrap(), 42);
+        assert_eq!(
+            bounded::<()>(Duration::from_secs(2), |_| Err("offline".into())),
+            Err("offline".to_string())
+        );
+    }
+    #[test]
+    fn cancelled_download_cannot_publish_a_new_manifest() {
+        let tmp = std::env::temp_dir().join(format!("pawdesk-cancel-{}", std::process::id()));
+        fs::create_dir(&tmp).unwrap();
+        let res = stage(&tmp, b"manifest", b"MZdata", || {
+            if tmp.join("PawDesk.next").exists() {
+                Err("cancel".to_string())
+            } else {
+                Ok(())
+            }
+        });
+        assert!(res.is_err());
+        assert!(!tmp.join("latest.json").exists());
+        assert!(pending(&tmp).is_err());
+        fs::remove_file(tmp.join("PawDesk.next")).unwrap();
+        fs::remove_dir(tmp).unwrap();
+    }
+    #[test]
+    fn disabled_startup_leaves_prepared_files_alone() {
+        let base = std::env::temp_dir().join(format!("pawdesk-off-{}", std::process::id()));
+        let root = base.join("runtime");
+        let dir = root.join("updates");
+        fs::create_dir_all(&dir).unwrap();
+        let lock = fs::File::create(base.join("runtime.lock")).unwrap();
+        lock.try_lock().unwrap();
+        fs::write(root.join("settings.json"), br#"{"autoUpdate":false}"#).unwrap();
+        let (raw, _) = sample(CHANNEL, "9.9.9");
+        stage(&dir, &raw, b"MZabc", || Ok(())).unwrap();
+        assert!(!installing(&dir, Some("9.9.9")));
+        let updates = Updates::default();
+        assert!(!updates.before_launch(&base, &lock));
+        assert!(updates.status.lock().unwrap().is_null());
+        assert_eq!(fs::read(dir.join("latest.json")).unwrap(), raw);
+        assert_eq!(fs::read(dir.join("PawDesk.next")).unwrap(), b"MZabc");
+        drop(lock);
+        fs::remove_dir_all(base).unwrap();
     }
     #[test]
     fn incomplete_or_foreign_download_is_not_executable() {
