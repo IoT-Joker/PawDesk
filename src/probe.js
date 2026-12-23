@@ -1,7 +1,7 @@
 // This script is injected exclusively for isolated desktop self tests.
 (()=>{
  const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
- const until=async f=>{for(let n=0;n<180;n++){if(f())return;await wait(42)}throw Error("Timeout "+f)};
+ const until=async f=>{for(let n=0;n<180;n++){if(f())return;await wait(42)}throw Error("Timeout "+f+" "+JSON.stringify(test.pose))};
  const report=(phase,details,png=null)=>window.__TAURI__.core.invoke('probe_report',{phase,details,png});
  const fail=e=>report('error',{message:String(e?.stack||e).slice(0,650)}).catch(()=>{});
  const test=window.__pawTest={fail};
@@ -33,7 +33,7 @@
        const alpha=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;
        let visible=0;for(let n=3;n<alpha.length;n+=4)if(alpha[n]>20)visible++;
        if(visible<1000||visible>canvas.width*canvas.height*.85)throw Error('Unexpected canvas coverage');
-       await report(name,{visible,...test.pose},canvas.toDataURL().split(',')[1])
+       await report(name,{visible,firstSwapMs:test.firstSwapMs,...test.pose},canvas.toDataURL().split(',')[1])
    };
    await shot('idle',p=>p.mode==='desk');
    await shot('a',p=>p.press.join()==='43');

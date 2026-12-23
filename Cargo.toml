@@ -1,6 +1,6 @@
 [package]
 name = "pawdesk"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2021"
 publish = false
 description = "PawDesk — an interactive Windows desktop companion"
@@ -23,5 +23,6 @@ tauri-build = "2"
 debug = 0
 
 [profile.release]
-opt-level = 2
+opt-level = "s"
+codegen-units = 4
 strip = true

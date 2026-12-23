@@ -4,3 +4,4 @@
 *.jpg binary
 *.wav binary
 *.webp binary
+web/vectors/**/*.json linguist-generated=true

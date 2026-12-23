@@ -18,24 +18,38 @@ const { cats } = window.PawArt;
 const labels = require('../src/menu-labels.json').zh.breeds;
 assert.equal(cats.length, 15);
 assert.deepEqual(Object.fromEntries(cats.map(cat => [cat.id, cat.name])), labels);
+const vectors = name => JSON.parse(fs.readFileSync(path.join(root, 'web', 'vectors', name + '.json'), 'utf8'));
+const shared = vectors('shared');
+const paws = vectors('paws');
+const coats = vectors('cats');
+const gear = vectors('gear');
+function checkPose(ids, book, common = null) {
+  assert.ok(ids.length);
+  let depth = 0;
+  for (const i of ids) {
+    // A coat uses negative indices only in the two-actor library.
+    const op = common && i < 0 ? book.ops[-1 - i] : (common || book.ops)[i];
+    assert.ok(Number.isInteger(i) && op && typeof op[0] === 'string');
+    if (op[0] === 'save') depth++;
+    if (op[0] === 'restore') assert.ok(--depth >= 0);
+  }
+  assert.equal(depth, 0);
+}
+
+for (const [role, times] of Object.entries(frames.times)) {
+  assert.ok(times.every((t, i) => !i || t > times[i - 1]), role);
+  times.forEach((t, i) => assert.equal(window.PawMotion.poseIndex(times, t), i));
+}
 for (const { id } of cats) {
   for (const pose of ['body', 'tail', 'face', 'blink', 'leftlook', 'rightlook', 'down', 'left', 'right']) {
     assert.ok(images[id + '-' + pose], id + '-' + pose);
   }
-  const sheet = fs.readFileSync(path.join(root, 'web', 'animation', id, 'curl.webp'));
-  assert.equal(sheet.readUIntLE(24, 3) + 1, 1200, id);
-  assert.equal(sheet.readUIntLE(27, 3) + 1, 2048, id);
+  assert.equal(paws.items[id].length, 48);
+  for (const shape of paws.items[id]) checkPose(shape, paws);
+  const book = vectors('actors/' + id);
   for (const [role, times] of Object.entries(frames.times)) {
-    assert.ok(times.every((t, i) => !i || t > times[i - 1]), role);
-    for (let i = 0; i < Math.ceil(times.length / frames.count); i++) {
-      const file = path.join(root, 'web', 'animation', id, role[0] + i + '.webp');
-      const bytes = fs.readFileSync(file);
-      assert.equal(bytes.toString('ascii', 8, 12), 'WEBP', file);
-      assert.equal(bytes.toString('ascii', 12, 16), 'VP8X', file);
-      assert.ok(bytes[20] & 16, 'missing alpha in ' + file);
-      assert.equal(bytes.readUIntLE(24, 3) + 1, frames.tile * 4, file);
-      assert.equal(bytes.readUIntLE(27, 3) + 1, frames.tile * 4, file);
-    }
+    assert.equal(book[role].length, times.length);
+    for (const frame of book[role]) checkPose(frame, book, shared);
   }
 }
 assert.equal(stand.length, 989);
@@ -48,12 +62,10 @@ for (const mapping of Object.values(hands)) assert.match(mapping, /^[01]{102}$/)
 
 for (const [name, layer] of Object.entries(images)) {
   assert.ok(/^[a-z0-9-]+\/[a-z0-9-]+$/i.test(layer.src), name);
-  const bytes = fs.readFileSync(path.join(root, 'web', 'layers', layer.src + '.png'));
-  assert.equal(bytes.readUInt32BE(0), 0x89504e47, name);
+  const book = layer.src.startsWith('gear/') ? gear : coats;
+  checkPose(book.items[name], book);
   const [, , w, h] = layer.rect;
   assert.ok(w > 0 && h > 0 && layer.rect.every(Number.isFinite), name);
-  assert.ok(Math.abs(bytes.readUInt32BE(16) - w * 2.5) < 1, name);
-  assert.ok(Math.abs(bytes.readUInt32BE(20) - h * 2.5) < 1, name);
 }
 
 for (const layout of ['us', 'gb', 'es', 'fr', 'de', 'ja', 'ko', 'ru', 'uk']) {
@@ -76,4 +88,10 @@ for (const file of ['handover', 'crisp', 'g502', 'mx-clear', 'mx-blue', 'mahjong
   const bytes = fs.readFileSync(path.join(root, 'web', 'sound', file + '.wav'));
   assert.equal(bytes.toString('ascii', 8, 12), 'WAVE', file);
 }
-console.log('OK', { cats: cats.length, layers: Object.keys(images).length, layouts: Object.keys(keys).length });
+console.log('OK', {
+  cats: cats.length,
+  layers: Object.keys(images).length,
+  layouts: Object.keys(keys).length,
+  curledPaws: cats.length * 48,
+  handoverPoses: cats.length * (frames.times.resident.length + frames.times.visitor.length)
+});

@@ -215,7 +215,10 @@
     return {p,old:ms<680?v.slice(17,20):null,next:ms>=1050?v.slice(20,24):null,particles:v.slice(24)}
   }
   function swapPose(ms,factor=1){
-    if(ms<0||ms>=9880)return null;
+    // A queued animation frame can predate the async artwork-ready callback.
+    // Hold pose zero in that frame. Only the end of the track ends a swap.
+    if(ms>=9880)return null;
+    ms=Math.max(0,ms);
     const v=row(stand,ms),left=Math.max(-52,230-226/(factor*.84)),right=Math.min(518,230+328/(factor*.84));
     const shift=Math.max(0,226-225/(factor*.84));
     // Preserve the approach and exit at both large and small display scales.
@@ -227,39 +230,23 @@
     else if(ms<7220)v[0]+=mix(shift,right-518,clamp((v[0]-344)/310));
     return {resident:ms<7220?v.slice(0,4):null,visitor:v.slice(4,8),left,right}
   }
-  // Keep at most the current and adjacent sprite sheets alive for each moving cat.
-  class Actor{
-    constructor(id,role){
-      this.path='animation/'+id+'/'+role[0];this.times=frames.times[role];this.cache=new Map();
+  // Body movement is continuous. Select the nearest vector pose using its
+  // original presentation time, including the long holds in the face-off.
+  function poseIndex(times,ms){
+    let lo=0,hi=times.length-1;
+    while(lo<hi){
+      const mid=(lo+hi)>>1;
+      if(2*ms>=times[mid]+times[mid+1])lo=mid+1;
+      else hi=mid
     }
-    load(page){
-      if(page*16>=this.times.length)return;
-      if(!this.cache.has(page)){
-        const img=new Image();
-        img.src=this.path+page+'.webp';
-        const ready=img.decode().catch(()=>false);
-        this.cache.set(page,{img,ready})
-      }
-      return this.cache.get(page).ready
-    }
-    draw(c,ms,x,y){
-      const stamps=this.times;
-      let i=0;
-      while(i+1<stamps.length&&ms*2>=stamps[i]+stamps[i+1])i++;
-      const page=i>>4,cell=i%16;
-      this.load(page);this.load(page+1);
-      for(const n of this.cache.keys())if(n<page-1||n>page+1)this.cache.delete(n);
-      const image=this.cache.get(page).img;
-      const frame=image.complete&&image.naturalWidth?{image,cell}:this.last;
-      if(!frame)return;
-      this.last=frame;
-      const w=frames.tile;
-      c.drawImage(frame.image,frame.cell%4*w,Math.floor(frame.cell/4)*w,w,w,x-w/2/frames.d,y-(w-26)/frames.d,w/frames.d,w/frames.d)
-    }
+    return lo
   }
   function handover(from,to){
-    const a=new Actor(from,'resident'),b=new Actor(to,'visitor');
-    return {from,to,a,b,ready:Promise.all([a.load(0),b.load(0),b.load(1)]),start:null,cued:false}
+    const film={from,to,start:null,cued:false};
+    film.ready=PawVectors.pair(from,to).then(draw=>{
+      film.draw=(c,role,ms,x,y)=>draw(c,role,poseIndex(frames.times[role],ms),x,y)
+    });
+    return film
   }
 
   // XInput calibration samples include a distinct rest position for each controller.
@@ -352,5 +339,5 @@
       return p
     }
   }
-  window.PawMotion={Desk,Pad,Mixer,base,transfer,swapPose,handover,clamp,mix,overCat};
+  window.PawMotion={Desk,Pad,Mixer,base,transfer,swapPose,handover,poseIndex,clamp,mix,overCat};
 })();

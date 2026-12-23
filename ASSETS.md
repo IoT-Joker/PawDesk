@@ -4,8 +4,9 @@ PawDesk 的猫咪、外设图像和音效来自 Chingyim 的 [Clack Clack](https
 
 | 位置 | 内容 |
 | --- | --- |
-| `web/layers/` | 15 只猫咪的身体、表情、爪子，以及键盘、鼠标、手柄和打碟台的透明图层 |
-| `web/animation/` | 每只猫的进场、转身、对峙、离场和坐下图集，以及收爪时的各个角度 |
+| `web/vectors/cats.json`、`gear.json` | 15 只猫的身体和表情、键盘及外设的矢量图层 |
+| `web/vectors/paws.json` | 每只猫的 48 种左右收爪轮廓 |
+| `web/vectors/shared.json`、`web/vectors/actors/` | 双猫交接的共用轮廓、毛色细节和逐帧绘制顺序 |
 | `web/tracks.js` | 从获授权的画面和动作采样中取得的坐标、时间和左右爪分工，供逐帧插值 |
 | `web/layers.js` | 图层边界、眼睛位置、按键与控制器坐标 |
 | `web/mark.png`、`icons/icon.ico` | 由黑猫形象制作的图标 |
@@ -13,3 +14,9 @@ PawDesk 的猫咪、外设图像和音效来自 Chingyim 的 [Clack Clack](https
 | `docs/*.png` | PawDesk 实机画面，包含上述素材 |
 
 PawDesk 使用独立的 Windows 后端、画面合成、动作控制、设置页和更新服务逻辑。仓库中没有 Clack Clack 的安装包、原版应用脚本或其更新程序。
+
+## 矢量素材格式
+
+这些 JSON 随程序一起打包，使用本地资源地址读取。每项包含路径、颜色、渐变、变换或绘制属性，由 `web/vectors.js` 在 Canvas 上绘制。静态图层和爪形的 `items` 按名称引用同一文件里的 `ops`。爪形按左右爪、八个高度和三个横向位置排列。
+
+换班的 `resident` 和 `visitor` 分别是离开的猫和接班的猫。时间点位于 `web/tracks.js` 的 `frames.times`。每个时间点按序读取一组整数索引。非负索引对应 `shared.json`，负索引 `i` 对应本猫的 `ops[-1-i]`。换班结束后，这两只猫的动作数据可被回收。

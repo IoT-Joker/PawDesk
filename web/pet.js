@@ -84,6 +84,10 @@
        swap=film;
        Promise.all([prepareCat(cat),film?.ready]).then(()=>{
          if(film&&swap===film)film.start=performance.now()
+       }).catch(error=>{
+         if(swap===film)swap=null;
+         if(window.__pawTest)window.__pawTest.fail(error);
+         invoke('diag_note',{note:'coat or handover artwork unavailable'})
        })
     }
     prepare([gear()]);fit()
@@ -192,13 +196,14 @@
     if(!swap)return {p,id:cat};
     if(swap.start===null)return {p,id:swap.from};
     const elapsed=now-swap.start,action=swapPose(elapsed,prefs.scale);
+    if(window.__pawTest&&window.__pawTest.firstSwapMs===undefined)window.__pawTest.firstSwapMs=elapsed;
     if(!action){swap=null;regions();return {p,id:cat}}
     if(!swap.cued&&elapsed>=2420){swap.cued=true;if(elapsed<5420)click('handover')}
     const {resident:a,visitor:b,left,right}=action;
     c.save();c.beginPath();c.rect(left,-480,right-left,1440);c.clip();
     if(a)shadow(a[0],a[1],75,6,.23);shadow(b[0],b[1],75,6,.23);
-    if(elapsed>1550&&a)swap.a.draw(c,elapsed,a[0],a[1]);
-    if(elapsed<9500)swap.b.draw(c,elapsed,b[0],b[1]);
+    if(elapsed>1550&&a)swap.draw(c,'resident',elapsed,a[0],a[1]);
+    if(elapsed<9500)swap.draw(c,'visitor',elapsed,b[0],b[1]);
     c.restore();
     if(elapsed>1550&&elapsed<9500)return null;
     const [, ,look,w]=a||b;

@@ -3,39 +3,54 @@
   const cats=[["black","黑猫","#e2e9dc"],["wangcai","白猫","#dbe5ee"],["siamese","暹罗猫","#e5ebe7"],["tuxedo","奶牛猫","#e6dbd2"],["huangzongzi","黄粽子","#e6e9d5"],["golden","金渐层","#eee3d4"],["silver","银渐层","#e0e6eb"],["ragdoll","布偶猫","#d8e6e2"],["lioncat","狮子猫","#dedce9"],["calico","三花猫","#f5e2cd"],["lihua","狸花猫","#dce7da"],["bengal","豹猫","#eedace"],["amshort","美短虎斑","#dadfe7"],["bluewhite","蓝白猫","#e1e6ed"],["blue","蓝猫","#e4dfed"]].map(([id,name,paper])=>({id,name,paper}));
   const {images}=PawLayers;
   const loaded=new Map();
-  function load(key){
-    const desc=images[key];
-    if(!desc)return Promise.resolve();
+  const recent=[];
+  const bends=new Map();
+  let curled;
+  async function load(key){
+    if(!images[key])return;
     if(!loaded.has(key)){
-      const image=new Image();
-      image.src='layers/'+desc.src+'.png';
-      const ready=image.decode().catch(()=>{loaded.delete(key);throw new Error('缺少图层 '+key)});
-      loaded.set(key,{image,ready});
+      const entry={};
+      entry.ready=PawVectors.layer(key,images[key]).then(image=>{entry.image=image})
+        .catch(error=>{loaded.delete(key);throw error});
+      loaded.set(key,entry);
     }
     return loaded.get(key).ready;
   }
   const prepare=keys=>Promise.all(keys.map(load));
-  const curl=new Map();
   function prepareCat(id){
-    const pieces=prepare(['face','blink','down','leftlook','rightlook','body','tail','chest','left','right'].map(name=>id+'-'+name));
-    if(!curl.has(id)){
-      const sheet=new Image();
-      sheet.src='animation/'+id+'/curl.webp';
-      curl.set(id,sheet);
-      if(curl.size>2)curl.delete(curl.keys().next().value)
+    // A handover needs only the outgoing and incoming sets of body layers.
+    const seen=recent.indexOf(id);
+    if(seen!==-1)recent.splice(seen,1);
+    recent.push(id);
+    if(recent.length>2){
+      const prefix=recent.shift()+'-';
+      for(const key of loaded.keys())if(key.startsWith(prefix))loaded.delete(key);
     }
-    return Promise.all([pieces,curl.get(id).decode()])
+    const pieces=prepare(['face','blink','down','leftlook','rightlook','body','tail','chest','left','right'].map(name=>id+'-'+name));
+    return Promise.all([pieces,PawVectors.load('paws').then(book=>{curled=book})])
+  }
+  function bentPaw(pose){
+    if(!bends.has(pose)){
+      const tile=document.createElement('canvas');
+      tile.width=200;tile.height=256;
+      const c=tile.getContext('2d',{willReadFrequently:true});
+      c.setTransform(2,0,0,2,100,32);
+      PawVectors.render(c,curled,pose);
+      if(bends.size>=12)bends.delete(bends.keys().next().value);
+      bends.set(pose,tile)
+    }
+    return bends.get(pose)
   }
   function sprite(c,key){
     const img=loaded.get(key)?.image;
     if(!img){if(images[key])load(key);return false}
-    if(!img.naturalWidth)return false;
+    if(!img.width)return false;
     c.drawImage(img,...images[key].rect);return true
   }
   function face(c,id,pose='face',dx=0,dy=0,ears=null,closed=0){
     const key=id+'-'+pose;
     const im=loaded.get(key)?.image;
-    if(!im?.naturalWidth)return;
+    if(!im?.width)return;
     if(!ears)sprite(c,key);
     else{
       const [x,y,w,h]=images[key].rect;
@@ -66,7 +81,7 @@
   // a quadratic arc; keep the paw at native size even for very short reaches.
   function limb(c,id,i,p){
     const key=id+(i?'-right':'-left'),im=loaded.get(key)?.image;
-    if(!im?.naturalWidth)return;
+    if(!im?.width)return;
     const [sx,sy,w,h]=images[key].rect,anchor=i?265:200;
     const a=anchor+.493*p.body.x,b=211+.493*(p.body.y+p.breath);
     const {x,y}=p.paws[i],dx=x-a,dy=y-b;
@@ -74,15 +89,15 @@
     const pull=i?0:Math.min(1,p.grip/.85)*Math.max(0,Math.min(1,(-dx-8)/42));
     // A tightly tucked paw doubles back on itself. Select a bent silhouette
     // by reach, then align its two anchors without distorting the outline.
-    const sheet=curl.get(id),sign=i?-1:1;
-    if(sheet?.naturalWidth&&fold>.18&&pull<.12&&dy>26&&dy<98&&Math.abs(dx)<43){
+    const poses=curled?.items[id],sign=i?-1:1;
+    if(poses&&fold>.18&&pull<.12&&dy>26&&dy<98&&Math.abs(dx)<43){
       const col=Math.max(0,Math.min(2,Math.round((dx*sign-6)/8)));
       const row=Math.max(0,Math.min(7,Math.round((dy-38)/8)));
       const scale=Math.hypot(dx,dy)/Math.hypot(6+col*8,38+row*8);
       c.save();c.translate(a,b);
       c.rotate(Math.atan2(dy,dx)-Math.atan2(38+row*8,sign*(6+col*8)));
       c.scale(scale,scale);
-      c.drawImage(sheet,(i*3+col)*200,row*256,200,256,-50,-16,100,128);
+      c.drawImage(bentPaw(poses[i*24+row*3+col]),-50,-16,100,128);
       c.restore();return
     }
     const radius=.26*Math.sqrt(Math.max(0,9604-(dx*dx+dy*dy)*.25))/Math.max(1,Math.hypot(dx,dy));
@@ -105,7 +120,7 @@
   }
   function torso(c,key,p){
     const img=loaded.get(key)?.image;
-    if(!img?.naturalWidth)return;
+    if(!img?.width)return;
     if(Math.abs(p.body.x)+Math.abs(p.body.y)<.9){sprite(c,key);return}
     const [x,y,w,h]=images[key].rect;
     const offset=t=>{
@@ -115,19 +130,20 @@
       return [p.body.x*weight+(p.head.x+1.35*p.turn)*neck,
         (p.body.y+p.breath)*weight+(p.head.y+p.breath+.65*p.gaze.y)*neck]
     };
-    // Interpolate along the spine, then sample complete device pixel rows.
-    // Independent anti-aliased trapezoids left thin gaps on dark coats at 75%.
+    // Fit the spine with sheared bands. All joins are aligned to whole
+    // device rows, including at fractional scales and in mirror mode.
     const m=c.getTransform(),n=Math.ceil(h/6);
-    c.save();c.setTransform(m.a,0,0,1,m.e,0);
+    c.save();
     let [u,v]=offset(y),top=m.f+m.d*(y+v);
     for(let k=0;k<n;k++){
       const b=y+h*(k+1)/n,[du,dv]=offset(b),bottom=m.f+m.d*(b+dv);
-      const pixels=bottom-top;
-      for(let row=Math.round(top);row<Math.round(bottom);row++){
-        const fraction=(row+.5-top)/pixels;
-        const from=(k+fraction-.5/pixels)*img.height/n;
-        c.drawImage(img,0,Math.max(0,from),img.width,img.height/n/pixels,
-                    x+u+(du-u)*fraction,row,w,1)
+      const pixels=bottom-top,first=Math.round(top),last=Math.round(bottom);
+      if(last>first){
+        const shear=(du-u)/pixels;
+        c.setTransform(m.a,0,m.a*shear,1,m.e+m.a*(u-top*shear),0);
+        const from=(k+(first-top)/pixels)*img.height/n;
+        c.drawImage(img,0,Math.max(0,from),img.width,(last-first)*img.height/n/pixels,
+                    x,first,w,last-first)
       }
       u=du;top=bottom
     }

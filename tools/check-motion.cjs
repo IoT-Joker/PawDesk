@@ -59,6 +59,7 @@ for(const [key,track] of Object.entries(PawTracks.rigs)) {
   assert.equal(PawMotion.transfer(from,to,1870),null);
 }
 for(const scale of [.4,.75,1,1.4]){
+  assert.deepEqual(PawMotion.swapPose(-8,scale),PawMotion.swapPose(0,scale),'first frame predates artwork readiness');
   const duel=PawMotion.swapPose(3120,scale);
   close(duel.resident[0]-duel.visitor[0],229);
   for(const ms of [480,1550,3120,6000,7190,7450,8120,9540]){
