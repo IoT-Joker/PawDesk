@@ -23,7 +23,7 @@
  function rest(value){
     if(resting===value)return;
     resting=value;
-    if(value)PawArt.trim(cat,gearKeys());
+    if(value){PawArt.trim(cat,gearKeys());PawBubbles.trim()}
     invoke('set_idle_memory',{resting:value}).catch(()=>{})
  }
  const blocked=()=>hidden||prefs.paused||prefs.privacyMode||frame.systemPrivacy||frame.privacy||frame.paused;
@@ -65,7 +65,7 @@
     const a=sounds.get(tone);a.volume=(prefs[type+'Volume']??45)/100;a.currentTime=0;a.play().catch(()=>{})
  }
  function reset(){
-    desk.reset();localKeys.clear();
+    desk.reset();controller.bubbles.length=0;localKeys.clear();
     for(const sound of sounds.values())sound.pause();
     frame={...frame,capLights:[],typingActive:false,buttons:[],pulses:[]}
  }
@@ -132,15 +132,8 @@
     c.strokeStyle='#b0aaab';c.lineWidth=1.5;c.stroke();c.fillStyle='#302d32';c.fillText(str,0,12);c.restore()
  }
  function bubbles(items,now){
-    if(!prefs.showKeyBubbles||prefs.privacyMode||prefs.paused||frame.systemPrivacy)return;
-    for(const b of items){
-       const age=now-b.at;
-       if(age<0||age>=b.life)continue;
-       c.save();c.globalAlpha*=clamp(age/100,0,1)*clamp((b.life-age)*.003,0,1);
-       const x=b.x+Math.sin(b.id*2.4)*age*.009;
-       label(b.label,clamp(x,230-(sign()>0?209:310)/scale(),230+(sign()>0?310:209)/scale()),b.y-age*.065);
-       c.restore()
-    }
+    if(!prefs.showKeyBubbles||blocked()){items.length=0;return}
+    PawBubbles.draw(c,items,now,cat,scale(),prefs.mirrorMode,prefs.reducedMotion,innerWidth)
  }
  function keyboard(now){
     const data=board(),m=desk.p.mouse;

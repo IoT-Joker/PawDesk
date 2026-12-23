@@ -36,7 +36,7 @@
   class Desk{
     constructor(now=0){
       this.p=base();this.lastAction=now;this.blink=2.4;this.cycle=0;
-      this.breathClock=this.tailClock=this.counter=0;
+      this.breathClock=this.tailClock=0;
       this.reset();
     }
     reset(){
@@ -50,7 +50,7 @@
     }
     bubble(label,x,y,now,short=false){
       if(!label)return;
-      this.bubbles.push({label,x,y:Math.min(305,y-35),at:now,id:++this.counter,life:short?1000:1150});
+      this.bubbles.push({label,x,y:Math.min(305,y-35),at:now,life:short?1000:1150});
       if(this.bubbles.length>7)this.bubbles.shift();
     }
     feed(data,prefs,board,now){
@@ -258,7 +258,7 @@
       const inputs=digital.concat(['rx','ry','lx','ly'].filter(k=>Math.abs(frame[k]||0)>.08));
       for(const id of digital)if(!this.buttons.includes(id)){
         const a=ref[id],i=Math.abs(a[0]-rest[0])+Math.abs(a[1]-rest[1])>6?0:2;
-        this.bubbles.push({label:id.toUpperCase(),x:a[i],y:a[i+1]-50,at:now,life:1000,id:this.buttons.length})
+        this.bubbles.push({label:id.toUpperCase(),x:a[i],y:a[i+1]-50,at:now,life:1000})
       }
       this.buttons=digital;this.bubbles=this.bubbles.filter(b=>now-b.at<1000).slice(-7);
       let side=[null,null],sum=0;
