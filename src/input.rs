@@ -80,14 +80,14 @@ impl Reader {
         self.left = false;
     }
 
-    pub fn sample(&mut self, hwnd: HWND, dpi: f64, prefs: &Value, hidden: bool) -> Option<Value> {
+    pub fn sample(&mut self, hwnd: HWND, dpi: f64, prefs: &Value) -> Option<Value> {
         let mut pos = POINT::default();
         // SAFETY: hwnd is the live pet window. Both functions write to this local POINT.
         if unsafe { GetCursorPos(&mut pos) == 0 || ScreenToClient(hwnd, &mut pos) == 0 } {
             return None;
         }
         let xy = (pos.x as f64 / dpi, pos.y as f64 / dpi);
-        let paused = prefs["paused"] == true || hidden || prefs["workMode"] != "desk";
+        let paused = prefs["paused"] == true || prefs["workMode"] != "desk";
         let privacy = prefs["privacyMode"] == true;
         let follow = !paused && keycaps::enabled(prefs);
         let mut last = LASTINPUTINFO {

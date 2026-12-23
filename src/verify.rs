@@ -78,7 +78,9 @@ pub fn run(app: AppHandle) {
             state.test_step.store(0, Ordering::Relaxed);
             panel(&app, "cats").map_err(|e| e.to_string())?;
             check("settings-panel")?;
-            check("main-swap")?;
+            for phase in ["arrive", "swap", "turn", "exit", "sit", "seated"] {
+                check(&format!("main-{phase}"))?;
+            }
             let prefs = state.prefs().clone();
             if prefs["breed"] != "wangcai" || prefs["favoriteBreeds"] != json!(["wangcai"]) {
                 return Err("Cat or star did not persist".into());
@@ -93,6 +95,8 @@ pub fn run(app: AppHandle) {
             pad["a"] = json!(true);
             app.emit_to("main", "gamepad-frame", pad)
                 .map_err(|e| e.to_string())?;
+            check("main-swipe")?;
+            check("main-carry")?;
             check("main-game")?;
             dispatch(&app, "dj");
             app.emit_to("main","dj-audio",json!({"status":"running","energy":0.64,"playing":true,"bass":0.7,"mid":0.55,"high":0.4,"beat":true})).map_err(|e|e.to_string())?;

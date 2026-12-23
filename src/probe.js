@@ -28,8 +28,8 @@
      return
    }
    const canvas=document.querySelector('#pet');
-   const shot=async(name,condition)=>{
-       await until(()=>test.pose&&condition(test.pose));await wait(name==='mouse'?70:name==='swap'?1620:235);
+   const shot=async(name,condition,delay=235)=>{
+       await until(()=>test.pose&&condition(test.pose));await wait(delay);
        const alpha=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;
        let visible=0;for(let n=3;n<alpha.length;n+=4)if(alpha[n]>20)visible++;
        if(visible<1000||visible>canvas.width*canvas.height*.85)throw Error('Unexpected canvas coverage');
@@ -40,10 +40,17 @@
    await shot('l',p=>p.press.join()==='51');
    await shot('pair',p=>p.press.join()==='43,51');
    await shot('protected',p=>p.blocked&&!p.press.length);
-   await shot('mouse',p=>p.side&&p.scroll);
+   await shot('mouse',p=>p.side&&p.scroll,145);
    await shot('anonymous',p=>p.anon);
-   await shot('swap',p=>p.swapping);
-   await shot('game',p=>p.mode==='game'&&p.pad);
-   await shot('dj',p=>p.mode==='dj'&&p.audio);
+   await shot('arrive',p=>p.swapTime>1050,0);
+   await shot('swap',p=>p.swapTime>3150,0);
+   await shot('turn',p=>p.swapTime>5740,0);
+   await shot('exit',p=>p.swapTime>6420,0);
+   await shot('sit',p=>p.swapTime>8970,0);
+   await shot('seated',p=>!p.swapping&&p.cat==='wangcai',40);
+   await shot('swipe',p=>p.mode==='game'&&p.switchTime>375,0);
+   await shot('carry',p=>p.mode==='game'&&p.switchTime>1310,0);
+   await shot('game',p=>p.mode==='game'&&p.pad&&!p.moving);
+   await shot('dj',p=>p.mode==='dj'&&p.audio&&!p.moving);
  })().catch(fail)})
 })();

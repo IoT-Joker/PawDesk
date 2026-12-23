@@ -14,6 +14,8 @@ try {
     if (Test-Path -LiteralPath $dist) { throw "Already staged at $dist" }
     node tools/check-assets.cjs
     if ($LASTEXITCODE) { throw 'Artwork check failed' }
+    node tools/check-motion.cjs
+    if ($LASTEXITCODE) { throw 'Motion check failed' }
     cargo test --locked --release
     if ($LASTEXITCODE) { throw 'Unit tests failed' }
     cargo clippy --locked --all-targets --release -- -D warnings

@@ -15,8 +15,16 @@
     return loaded.get(key).ready;
   }
   const prepare=keys=>Promise.all(keys.map(load));
+  const curl=new Map();
   function prepareCat(id){
-    return prepare(['face','blink','down','leftlook','rightlook','body','tail','chest','left','right'].map(name=>id+'-'+name))
+    const pieces=prepare(['face','blink','down','leftlook','rightlook','body','tail','chest','left','right'].map(name=>id+'-'+name));
+    if(!curl.has(id)){
+      const sheet=new Image();
+      sheet.src='animation/'+id+'/curl.webp';
+      curl.set(id,sheet);
+      if(curl.size>2)curl.delete(curl.keys().next().value)
+    }
+    return Promise.all([pieces,curl.get(id).decode()])
   }
   function sprite(c,key){
     const img=loaded.get(key)?.image;
@@ -24,11 +32,22 @@
     if(!img.naturalWidth)return false;
     c.drawImage(img,...images[key].rect);return true
   }
-  function face(c,id,pose='face',dx=0,dy=0){
+  function face(c,id,pose='face',dx=0,dy=0,ears=null,closed=0){
     const key=id+'-'+pose;
-    if(!sprite(c,key))return;
+    const im=loaded.get(key)?.image;
+    if(!im?.naturalWidth)return;
+    if(!ears)sprite(c,key);
+    else{
+      const [x,y,w,h]=images[key].rect;
+      const extent=94-y,split=im.height*extent/h;
+      c.drawImage(im,0,split,im.width,im.height-split,x,94,w,h-extent);
+      for(let i=0;i<2;i++){
+        c.save();c.translate(x+i*w/2,94);c.transform(1,0,-ears[i]/31,1,0,0);
+        c.drawImage(im,i*im.width/2,0,im.width/2,split+3*im.height/h,0,-extent,w/2,extent+3);c.restore()
+      }
+    }
     for(const [x,y,w,h,rotation,shine] of images[key].eyes||[]){
-      c.save();c.translate(x,y);c.rotate(rotation);
+      c.save();c.translate(x,y);c.rotate(rotation);c.scale(1,Math.max(.18,1-closed));
       c.beginPath();c.ellipse(0,0,16,14.4,0,0,2*Math.PI);c.clip();
       c.fillStyle='#151518';c.beginPath();c.ellipse(dx,dy,w,h,0,0,2*Math.PI);c.fill();
       if(shine){c.fillStyle='#faf9f4';c.beginPath();c.arc(dx-1.8,dy-5.8,1.5,0,2*Math.PI);c.fill()}
@@ -43,21 +62,91 @@
     const factor=Math.min(canvas.width/152,canvas.height/129);
     c.translate(canvas.width/2,canvas.height*.5);c.scale(factor,factor);c.translate(-231,-123);face(c,cat.id)
   }
-  // Keep the foot pad at its real size. Only the middle of the leg changes length.
-  function limb(c,id,side,x,y,shoulderY,lean){
-    const key=id+(side?'-right':'-left');
-    const image=loaded.get(key)?.image;
-    if(!image?.naturalWidth)return;
-    const [sx,sy,w,h]=images[key].rect;
-    const shoulderX=side?265:200;
-    const armX=shoulderX+lean;
-    const len=Math.hypot(x-armX,y-shoulderY);
-    const end=23,dy=323-end-sy,splitY=Math.round(dy/h*image.height);
-    const left=sx-shoulderX;
-    c.save();c.translate(armX,shoulderY);c.rotate(Math.atan2(armX-x,y-shoulderY));
-    c.drawImage(image,0,0,image.width,splitY,left,sy-211,w,len-end+211-sy+.48);
-    c.drawImage(image,0,splitY,image.width,image.height-splitY,left,len-end,w,h-dy);
+  // The paws and shoulders use stage coordinates. Bend the upper arm through
+  // a quadratic arc; keep the paw at native size even for very short reaches.
+  function limb(c,id,i,p){
+    const key=id+(i?'-right':'-left'),im=loaded.get(key)?.image;
+    if(!im?.naturalWidth)return;
+    const [sx,sy,w,h]=images[key].rect,anchor=i?265:200;
+    const a=anchor+.493*p.body.x,b=211+.493*(p.body.y+p.breath);
+    const {x,y}=p.paws[i],dx=x-a,dy=y-b;
+    const fold=Math.max(i?p.fold||0:0,p.ready*Math.min(1,Math.max(0,(323-y)/48)));
+    const pull=i?0:Math.min(1,p.grip/.85)*Math.max(0,Math.min(1,(-dx-8)/42));
+    // A tightly tucked paw doubles back on itself. Select a bent silhouette
+    // by reach, then align its two anchors without distorting the outline.
+    const sheet=curl.get(id),sign=i?-1:1;
+    if(sheet?.naturalWidth&&fold>.18&&pull<.12&&dy>26&&dy<98&&Math.abs(dx)<43){
+      const col=Math.max(0,Math.min(2,Math.round((dx*sign-6)/8)));
+      const row=Math.max(0,Math.min(7,Math.round((dy-38)/8)));
+      const scale=Math.hypot(dx,dy)/Math.hypot(6+col*8,38+row*8);
+      c.save();c.translate(a,b);
+      c.rotate(Math.atan2(dy,dx)-Math.atan2(38+row*8,sign*(6+col*8)));
+      c.scale(scale,scale);
+      c.drawImage(sheet,(i*3+col)*200,row*256,200,256,-50,-16,100,128);
+      c.restore();return
+    }
+    const radius=.26*Math.sqrt(Math.max(0,9604-(dx*dx+dy*dy)*.25))/Math.max(1,Math.hypot(dx,dy));
+    const bendX=(i?1:-1)*(4+20*fold)*(1-pull)-dy*radius*pull;
+    const bendY=(9+27*fold)*(1-pull)+dx*radius*pull;
+    const len=Math.hypot(dx,dy);
+    const n=fold>.1||pull>.1?16:8;
+    const tip=Math.min(19,.38*len),last=1-tip/Math.max(len,1);
+    const split=Math.round(im.height*(323-tip-sy)/h);
+    let ax=a,ay=b;
+    for(let k=1;k<=n+1;k++){
+      const t=k>n?1:k*last/n,m=2*(1-t)*t;
+      const bx=a+t*dx+m*bendX,by=b+t*dy+m*bendY;
+      const offset=Math.round((k-1)*split/n),end=k<=n?Math.round(k*split/n):im.height;
+      const span=Math.hypot(bx-ax,by-ay)+(k>n?sy+h-323:0);
+      c.save();c.translate(ax,ay);c.rotate(Math.atan2(ax-bx,by-ay));
+      c.drawImage(im,0,offset,im.width,end-offset,sx-anchor,-.6,w,span+1.1);
+      c.restore();ax=bx;ay=by
+    }
+  }
+  function torso(c,key,p){
+    const img=loaded.get(key)?.image;
+    if(!img?.naturalWidth)return;
+    if(Math.abs(p.body.x)+Math.abs(p.body.y)<.9){sprite(c,key);return}
+    const [x,y,w,h]=images[key].rect;
+    const offset=t=>{
+      const f=Math.min(1,Math.max(0,(312-t)/186)),u=Math.max(0,Math.min(1,(211-t)/63));
+      const neck=u*u*(3-2*u);
+      const weight=f*(.8+.2*f)*(1-neck);
+      return [p.body.x*weight+(p.head.x+1.35*p.turn)*neck,
+        (p.body.y+p.breath)*weight+(p.head.y+p.breath+.65*p.gaze.y)*neck]
+    };
+    // Interpolate along the spine, then sample complete device pixel rows.
+    // Independent anti-aliased trapezoids left thin gaps on dark coats at 75%.
+    const m=c.getTransform(),n=Math.ceil(h/6);
+    c.save();c.setTransform(m.a,0,0,1,m.e,0);
+    let [u,v]=offset(y),top=m.f+m.d*(y+v);
+    for(let k=0;k<n;k++){
+      const b=y+h*(k+1)/n,[du,dv]=offset(b),bottom=m.f+m.d*(b+dv);
+      const pixels=bottom-top;
+      for(let row=Math.round(top);row<Math.round(bottom);row++){
+        const fraction=(row+.5-top)/pixels;
+        const from=(k+fraction-.5/pixels)*img.height/n;
+        c.drawImage(img,0,Math.max(0,from),img.width,img.height/n/pixels,
+                    x+u+(du-u)*fraction,row,w,1)
+      }
+      u=du;top=bottom
+    }
     c.restore()
   }
-  window.PawArt={cats,prepare,prepareCat,sprite,face,portrait,limb};
+  function rear(c,id,p){
+    c.save();c.translate(284,288);c.rotate(p.tail*.014+p.tip*.006);c.translate(-284,-288);
+    sprite(c,id+'-tail');c.restore();torso(c,id+'-body',p)
+  }
+  function front(c,id,p){
+    limb(c,id,0,p);limb(c,id,1,p);
+    torso(c,id+'-chest',p);
+    const look=p.yaw<-.165?'leftlook':p.yaw>.165?'rightlook':'face';
+    const pose=p.closed>.69?'blink':p.ready>.58||p.pitch>.15?'down':look;
+    c.save();
+    c.translate(p.head.x+1.35*p.turn,p.head.y+.65*p.gaze.y+p.breath);
+    c.translate(231,126);c.rotate(p.yaw*.055);c.translate(-231,-126);
+    face(c,id,pose,p.gaze.x,p.gaze.y,p.ears,p.closed);
+    c.restore()
+  }
+  window.PawArt={cats,prepare,prepareCat,sprite,face,portrait,rear,front};
 })();

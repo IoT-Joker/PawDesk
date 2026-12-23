@@ -5,10 +5,16 @@
 **[下载 Windows x64 便携版](https://github.com/IoT-Joker/PawDesk/releases/latest/download/PawDesk.exe)**　·　[版本记录](https://github.com/IoT-Joker/PawDesk/releases)　·　[素材与署名](ASSETS.md)
 
 <p align="center">
-  <img src="docs/typing.png" width="32%" alt="按下 A 和 L 的黑猫">
+  <img src="docs/typing.png" width="32%" alt="抬起一只爪、用另一只按下 A 键的黑猫">
   <img src="docs/handover.png" width="32%" alt="两只猫面对面换班">
   <img src="docs/dj.png" width="32%" alt="打碟的异瞳白猫">
 </p>
+
+## 0.1.1 的动作变化
+
+轻敲一个键后，另一只爪会收起来等你打下一个字。移动鼠标时，猫会先伸爪去抓，再跟着挪动身体。把鼠标移到猫身上轻轻来回移动，还能看到耳朵跟着动。闲置约 25 秒后猫会闭眼打盹。
+
+双猫换班约 9.88 秒，切换键盘、手柄或打碟台时会花约 1.87 秒推走旧设备、搬来新设备。在「键鼠互动」打开「减少动画」可以跳过这些长动作。
 
 ## 开始使用
 
@@ -38,6 +44,7 @@
 
 ```powershell
 node tools/check-assets.cjs
+node tools/check-motion.cjs
 cargo test --release --locked
 cargo clippy --all-targets --release --locked -- -D warnings
 cargo build --release --locked

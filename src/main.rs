@@ -241,6 +241,8 @@ fn panel(app: &AppHandle, page: &str) -> tauri::Result<()> {
             .title("PawDesk · 设置")
             .inner_size(820., 620.)
             .min_inner_size(745., 540.)
+            .focused(!st.smoke)
+            .focusable(!st.smoke)
             .center()
             .decorations(false)
             .shadow(true)
@@ -411,7 +413,16 @@ fn background(app: AppHandle, w: WebviewWindow) {
             } else {
                 last_game = Value::Null;
             }
-            if let Some(mut frame) = reader.sample(hwnd.0, dpi, &prefs, st.smoke) {
+            // Verification must also work on a non-input Windows desktop, where
+            // there is no cursor to sample. Keep it independent of real input.
+            let sampled = if st.smoke {
+                let mut frame = input::initial();
+                verify::simulate(&mut frame, st.test_step.load(Ordering::Relaxed));
+                Some(frame)
+            } else {
+                reader.sample(hwnd.0, dpi, &prefs)
+            };
+            if let Some(mut frame) = sampled {
                 let (x, y) = reader.last;
                 let pass = {
                     let r = st.regions();
@@ -422,9 +433,6 @@ fn background(app: AppHandle, w: WebviewWindow) {
                     && w.set_ignore_cursor_events(pass).is_ok()
                 {
                     ignored = pass;
-                }
-                if st.smoke {
-                    verify::simulate(&mut frame, st.test_step.load(Ordering::Relaxed));
                 }
                 if st.invisible() || (keycaps::enabled(&prefs) && !keycaps::enabled(&st.prefs())) {
                     reader.clear();
