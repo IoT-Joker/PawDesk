@@ -5,7 +5,7 @@
 **[下载 Windows x64 便携版](https://github.com/IoT-Joker/PawDesk/releases/latest/download/PawDesk.exe)**　·　[版本记录](https://github.com/IoT-Joker/PawDesk/releases)　·　[素材与署名](ASSETS.md)
 
 <p align="center">
-  <img src="docs/typing.png" width="32%" alt="抬起一只爪、用另一只按下 A 键的黑猫">
+  <img src="docs/typing.png" width="32%" alt="黑猫按下 A 键，爪边浮出同色的猫球气泡">
   <img src="docs/handover.png" width="32%" alt="两只猫面对面换班">
   <img src="docs/dj.png" width="32%" alt="打碟的异瞳白猫">
 </p>
@@ -17,6 +17,10 @@
 0.1.2 将日常图层、弯爪和双猫交接改为矢量素材。画面随 EXE 打包，切换猫咪不用联网下载素材。键盘、手柄和打碟台会按需绘制并缓存。
 
 ## 动作与互动
+
+从 0.1.5 起，按键气泡跟着猫咪换花色。黑猫有黄绿色的眼睛，三花猫有橘黑相间的耳朵。键盘、鼠标和手柄的按键名称会显示在猫球的肚子上。长键名会撑宽气泡，同时按下的相邻键会自动排开。左右镜像时，文字仍然正向显示。
+
+![15 只猫与各自的猫球气泡对照](docs/key-bubbles.png)
 
 轻敲一个键后，另一只爪会收起来等你打下一个字。移动鼠标时，猫会先伸爪去抓，再跟着挪动身体。把鼠标移到猫身上轻轻来回移动，还能看到耳朵跟着动。闲置约 25 秒后猫会闭眼打盹。
 
