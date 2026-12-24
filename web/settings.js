@@ -24,20 +24,10 @@
  const title=label=>create('h2',{},label);
  const group=(...items)=>create('div',{className:'actions'},...items);
  const tip=text=>create('div',{className:'note'},text);
- const icons={
-    general:'M4 13V5h7v8zM15 5h5v4h-5zM4 17h7v3H4zM15 13h5v7h-5z',
-    cats:'M3 12L4 3l5 4h6l5-4 1 9q2 9-9 9T3 12M8 12v1m8-1v1m-6 3q2 2 4 0',
-    input:'M4 5h16q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V7q0-2 2-2ZM6 9h.1M10 9h.1M14 9h.1M18 9h.1M6 12h.1M10 12h.1M14 12h.1M18 12h.1M8 15h8',
-    desktop:'M4 4h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM12 17v4M8 21h8',
-    timer:'M12 8v5l4 2M12 3a9 9 0 1 1-6.4 2.6M2 3v5h5',
-    update:'M12 17V3m0 0L7 8m5-5 5 5M4 15v4q0 2 2 2h12q2 0 2-2v-4',
-    dj:'M3 10v4M7 6v12M12 2v20m5-15v10m4-7v4',
-    game:'M6 6h12q3 0 4 12q0 3-3 1l-3-3H8l-3 3q-3 2-3-1Q3 6 6 6ZM6 11h4M8 9v4m8-1h.1m2-2h.1',
- };
- const icon=id=>{
-    const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),p=document.createElementNS(ns,'path');
-    svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');p.setAttribute('d',icons[id]);svg.append(p);return svg
- };
+ const {icon}=PawUI;
+ $('github').prepend(icon('source'));$('github').append(icon('link'));
+ $('close').append(icon('close'));$('mini').append(icon('mini'));
+ $('mini').onclick=act(()=>getCurrentWindow().minimize());
  const sections={general:'我的桌宠',cats:'猫咪图鉴',input:'键鼠互动',desktop:'桌面行为',timer:'轮换计划',update:'版本与更新'};
  const pages={};
  let current='general',only=false;
@@ -68,31 +58,37 @@
  const range=(id,label,min,max,unit=1)=>{
    const s=create('input',{type:'range',min,max,id,'aria-label':label});
    const value=create('output',{id:id+'-value',for:id});
-   s.oninput=()=>value.textContent=s.value+'%';s.onchange=act(()=>save({[id]:Number(s.value)/unit}));
+   s.oninput=()=>{value.textContent=s.value+'%';s.style.setProperty('--progress',100*(s.value-min)/(max-min)+'%')};s.onchange=act(()=>save({[id]:Number(s.value)/unit}));
    return row(label,'',s,value)
  };
  const label=cat=>p.breedNames[cat.id]||cat.name;
  const art=(w,h)=>create('canvas',{width:w,height:h,'aria-hidden':true});
- const hero=art(304,246);
+ const hero=art(550,480),tiles={};
  const modes=create('div',{id:'mode'});
- for(const [mode,text] of [['desk','键盘鼠标'],['game','手柄模式'],['dj','音乐律动']]){
+ for(const [mode,text] of PawUI.modes){
     const b=btn(text,()=>save({workMode:mode}),'mode',{'data-mode':mode});
-    b.prepend(icon(mode==='desk'?'input':mode));modes.append(b)
+    tiles[mode]=art(234,96);b.prepend(tiles[mode]);b.append(icon('check'));modes.append(b)
  }
- pages.general.append(create('div',{className:'habitat'},create('div',{},create('h3',{id:'name'}),create('p',{id:'subtitle'}),btn('换只猫咪  →',()=>goto('cats'))),hero),
+ const showPreview=PawShowcase.create(hero,tiles);
+ const changeCat=btn('换只猫咪',()=>goto('cats'),'change');changeCat.prepend(icon('swap'));
+ const dance=btn('跳舞',()=>save({dancing:!p.dancing}),'dance',{id:'dancing','aria-pressed':false});
+ dance.prepend(icon('dance'));
+ const info=create('div',{className:'intro'},create('p',{id:'subtitle'}),create('h3',{id:'name'}),group(changeCat,dance));
+ pages.general.append(create('div',{className:'habitat'},info,hero),
    title('互动模式'),modes,create('p',{id:'mode-hint'}),
-   title('常用设置'),range('scale','桌宠大小',40,140,100),toggle('alwaysOnTop','保持置顶'),
-   toggle('paused','暂停互动','停止键鼠、手柄和音频响应。'),
-   toggle('privacyMode','隐私模式','共享屏幕时隐藏具体按键和气泡，仅显示匿名轻拍。'),
-   select('gamepadStyle','手柄外观',{classic:'深色手柄',snow:'浅色手柄',arcade:'街机面板'}));
+   select('gamepadStyle','手柄外观',{classic:'蓝莓紫',snow:'香草白',arcade:'复古街机'}),
+   title('常用设置'),create('div',{className:'common'},
+     range('scale','桌宠大小',40,140,100),toggle('alwaysOnTop','保持置顶'),
+     toggle('paused','暂停互动','暂停跳舞、键鼠、手柄和音乐响应。'),
+     toggle('privacyMode','隐私模式','隐藏键位和气泡，只显示匿名轻拍。')));
  const filter=create('input',{type:'text',id:'filter',placeholder:'搜索猫咪名字','aria-label':'搜索猫咪'});
  const rename=create('input',{type:'text',maxlength:16,id:'alias',placeholder:'给猫咪起个名字','aria-label':'给当前猫咪改名'});
  const saveName=()=>save({breedNames:{[p.breed]:rename.value.trim()}});
  rename.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)act(saveName)()};
- pages.cats.append(group(filter,btn('★ 只看收藏',()=>{only=!only;gallery()},'',{id:'onlyFav'})),
+ pages.cats.append(group(filter,btn('只看收藏',()=>{only=!only;gallery()},'',{id:'onlyFav'})),
    create('div',{id:'cards'}),group(rename,btn('保存名字',saveName,'primary'),btn('恢复原名',()=>save({breedNames:{[p.breed]:''}}),'ghost')),
    toggle('handoverAnimation','切换时播放双猫交接动画'),toggle('handoverSound','换猫时播放猫叫','只在双猫交接动画中播放。'));
- filter.oninput=()=>gallery();
+ $('onlyFav').prepend(icon('star'));filter.oninput=()=>gallery();
  function gallery(){
     const box=$('cards'),query=filter.value.trim().toLowerCase();
     $('onlyFav').setAttribute('aria-pressed',only);box.replaceChildren();
@@ -104,7 +100,7 @@
        const image=art(160,128);portrait(image,cat);
        const pick=btn(image,()=>save({breed:cat.id}),'pick',{'data-pick':cat.id,'aria-pressed':p.breed===cat.id,title:name});
        pick.style.setProperty('--paper',cat.paper);pick.append(create('span',{},name));
-       const star=btn(starred?'★':'☆',()=>save({favoriteBreeds:starred?fav.filter(x=>x!==cat.id):[cat.id,...fav]}),'star',
+       const star=btn(icon('star'),()=>save({favoriteBreeds:starred?fav.filter(x=>x!==cat.id):[cat.id,...fav]}),'star',
          {'data-star':cat.id,'aria-label':(starred?'取消收藏':'收藏')+name,'aria-pressed':starred});
        box.append(create('div',{className:'cat'},pick,star))
     }
@@ -149,9 +145,9 @@
  const updateActions=group();
  const progress=create('progress',{max:100,value:0});
  const currentLabel=create('h3',{}),message=create('p',{});
- pages.update.append(create('div',{id:'updateBox'},create('img',{src:'mark.png',alt:''}),create('div',{className:'space'},currentLabel,message,progress,updateActions)),
+ pages.update.append(create('div',{id:'updateBox'},create('img',{src:'badge.svg',alt:''}),create('div',{className:'space'},currentLabel,message,progress,updateActions)),
     title('更新方式'),toggle('autoUpdate','自动更新','启动时先更新再显示桌宠。运行中每 6 小时后台检查，不会强制重启。'),
-    title('关于 PawDesk'),create('p',{},'猫爪桌面 · Windows x64 · 猫咪、外设及音效来自 Chingyim 的 Clack Clack'),create('p',{id:'updateSources'},'优先从 GitHub 检查更新。清单使用 Ed25519 验签，程序文件核对大小与 SHA-256。'),
+    title('关于 PawDesk'),create('p',{},'猫爪桌面 · Windows x64 · 猫咪与音效素材来自 Chingyim 的 Clack Clack'),create('p',{id:'updateSources'},'优先从 GitHub 检查更新。清单使用 Ed25519 验签，程序文件核对大小与 SHA-256。'),
     group(btn('查看 GitHub 仓库',()=>invoke('open_link'))),
     tip('更新不会安装系统服务，也不会上传按键、声音或你的偏好。若网络不可用，现有版本可继续运行。'));
  const refreshUpdate=(version,u)=>{
@@ -176,9 +172,11 @@
  $('version').textContent='PawDesk   v'+software.current;
  function refresh(){
     const cat=cats.find(c=>c.id===p.breed)||cats[0];
-    portrait(hero,cat);$('name').textContent=label(cat);
-    $('subtitle').textContent=p.paused?'互动已暂停':p.privacyMode?'隐私模式已开启':'双击猫咪打开设置，拖动调整位置';
-    document.querySelector('.habitat').style.backgroundColor=cat.paper;
+    $('name').textContent=label(cat);$('name').title=label(cat);
+    document.body.classList.toggle('reduce',p.reducedMotion);
+    showPreview(p).catch(e=>{if(window.__pawTest)window.__pawTest.fail(e);else note('预览暂时不可用')});
+    $('subtitle').textContent=p.paused?'互动已暂停':p.privacyMode?'隐私模式已开启':p.dancing?'正在跳舞':'正在陪伴';
+    dance.setAttribute('aria-pressed',p.dancing);dance.lastChild.textContent=p.dancing?'停止跳舞':'跳舞';
     for(const b of modes.children)b.setAttribute('aria-pressed',b.dataset.mode===p.workMode);
     $('mode-hint').textContent=({desk:p.followKeycaps?'已启用键位跟随，可在「键鼠互动」中调整。':'猫爪默认匿名轻拍。前往「键鼠互动」开启全局键位跟随。',game:'连接 XInput 手柄，猫爪将跟随摇杆和按键。',dj:'只在此模式下分析系统播放音量，不访问麦克风，不保存音频。'})[p.workMode];
     $('gamepadStyle').closest('.row').hidden=p.workMode!=='game';
@@ -194,7 +192,9 @@
     $('hoverOpacity').closest('.row').hidden=!p.hoverFade;
     if(document.activeElement!==rename)rename.value=p.breedNames[cat.id]||'';
     rename.placeholder=cat.name+' 的新名字';
+    const focus=document.activeElement,selector=focus?.dataset.pick?'data-pick':focus?.dataset.star?'data-star':null;
     gallery();
+    if(selector)document.querySelector('['+selector+'="'+focus.getAttribute(selector)+'"]')?.focus({preventScroll:true});
     $('times').replaceChildren(...p.autoSwapTimes.map(s=>btn(s+'  ×',()=>save({autoSwapTimes:p.autoSwapTimes.filter(t=>t!==s)}))));
     $('targets').replaceChildren(...p.fullscreenTargets.map(a=>btn(a.name+'  ×',()=>save({fullscreenTargets:p.fullscreenTargets.filter(t=>t.id!==a.id)}))));
     refreshUpdate(software.current,software.update)

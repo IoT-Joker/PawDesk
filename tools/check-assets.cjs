@@ -23,6 +23,11 @@ const shared = vectors('shared');
 const paws = vectors('paws');
 const coats = vectors('cats');
 const gear = vectors('gear');
+// Never ship stale device artwork after a cap, layout or controller edit.
+const generated = require('./draw-gear.cjs');
+assert.deepEqual(Object.keys(generated.items).sort(),
+  Object.keys(images).filter(name => images[name].src.startsWith('gear/')).sort());
+assert.ok(JSON.stringify(gear) === JSON.stringify(generated), 'Run node tools/draw-gear.cjs');
 function checkPose(ids, book, common = null) {
   assert.ok(ids.length);
   let depth = 0;

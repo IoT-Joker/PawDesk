@@ -1,4 +1,4 @@
-//! Native tray and right-click menu are built from the same settings snapshot.
+//! Native fallback and action dispatch share the quick menu's settings snapshot.
 use super::*;
 use std::sync::OnceLock;
 use tauri::menu::MenuBuilder;
@@ -122,9 +122,8 @@ pub fn edit(id: &str, p: &Value) -> Option<Value> {
 }
 
 pub fn refresh(app: &AppHandle) {
-    if let (Some(tray), Ok(menu)) = (app.tray_by_id("pet"), popup(app)) {
+    if let Some(tray) = app.tray_by_id("pet") {
         let tooltip = title(&app.state::<Local>().prefs());
-        let _ = tray.set_menu(Some(menu));
         let _ = tray.set_tooltip(Some(tooltip));
     }
 }

@@ -169,7 +169,8 @@
     for(const slot of new Set([...desk.taps.keys(),...desk.down.keys()])){
        const cap=data.caps[slot];if(!cap)continue;
        const [x,y,w,h]=cap;
-       c.fillStyle='#f5ac43e8';c.beginPath();c.roundRect(x-w*.48,y-h*.45,w*.96,h+1,1.8);c.fill()
+       c.fillStyle='#ff764bce';c.beginPath();c.roundRect(x-w*.49,y-h*.48,w*.98,h+1,1.8);c.fill();
+       c.lineWidth=.9;c.strokeStyle='#fff1b7';c.stroke()
     }
  }
  function gamepad(){
@@ -178,7 +179,9 @@
     sprite(c,'pad-'+style);
     for(const key of controller.buttons){
        const action={a:'btnA',b:'btnB',x:'btnX',y:'btnY',up:'dpadUp',down:'dpadDown',left:'dpadLeft',right:'dpadRight',ls:'lStick',rs:'rStick'}[key]||key;
-       const pos=game[style][action];if(pos)dot(pos.x,pos.y,10,'#ffcb6bb7')
+       const pos=game[style][action];if(pos){
+          dot(pos.x,pos.y,10,'#ffad5cc9');c.strokeStyle='#fff5bd';c.lineWidth=1.8;c.stroke()
+       }
     }
     for(const side of ['r','l']){
        const x=pad[side+'x']||0,y=pad[side+'y']||0;
@@ -195,11 +198,13 @@
     c.restore();
     for(const [i,x] of [120,340].entries()){
        const a=music.spin*(i?-.92:1);
-       dot(x+32*Math.cos(a),377+13*Math.sin(a),3,'#86f1ef');
+       dot(x+40*Math.cos(a),386+21*Math.sin(a),3,'#fff7bd');
        c.fillStyle=i?'#fee191':'#60fabb';
        c.fillRect(219+14*i,376,9,-31*clamp(levels[i?'vuRight':'vuLeft']||music.energy,0,1))
     }
-    c.fillStyle='#3f4759';c.fillRect(220+18*music.fader,410,21,6);
+    c.fillStyle='#231f3f';c.fillRect(201,400,60,20);
+    c.fillStyle='#a298e5';c.fillRect(205,409,52,2);
+    c.fillStyle='#ffb379';c.fillRect(225+18*music.fader,402,12,16);
     for(const k of music.pads){
        const x=231+178*((k>7 ? .394 :-.716)+(k%4)*.104);
        c.fillStyle=k>7?'#ffb67a':'#bedeff';c.fillRect(x-8,336+(k%8<4?0:10),16,7)

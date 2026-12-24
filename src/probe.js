@@ -8,11 +8,34 @@
  addEventListener('error',e=>fail(e.error||e.message));
  addEventListener('unhandledrejection',e=>fail(e.reason));
  addEventListener('DOMContentLoaded',()=>{(async()=>{
+   if(location.pathname.endsWith("quick.html")){
+     const q=s=>document.querySelector(s);
+     await until(()=>document.body.dataset.ready==='true');
+     const content=document.querySelector('main');
+     for(const tab of ['swap','more']){
+        q('[data-open="'+tab+'"]').click();
+        if(content.scrollWidth>content.clientWidth+1)throw Error('Popup overflow '+tab);
+        if(tab==='swap'&&document.querySelectorAll('button[data-cat]').length!==15)throw Error('Popup coats');
+        q('[data-open="home"]').click()
+     }
+     const dance=q('[data-action="dance"]');
+     if(!dance||content.scrollHeight>content.clientHeight+1)
+        throw Error('Popup dance toggle or layout');
+     const checked=dance.getAttribute('aria-checked');
+     await report(checked==='true'?'checked':'panel',{coats:15,menu:true,checked});
+     dance.click();return
+   }
    if(location.pathname.endsWith("settings.html")){
      const q=s=>document.querySelector(s);
      await until(()=>document.body.dataset.pageReady);
      const count=document.querySelectorAll('[data-pick]').length;
      if(count!==15)throw Error('Missing coats');
+     if(!q('#dancing')||q('#dancing').getAttribute('aria-pressed')!=='true')throw Error('Missing dance state');
+     q('#nav-general').click();
+     for(const value of ['false','true']){
+       q('#dancing').click();
+       await until(()=>q('#dancing').getAttribute('aria-pressed')===value);
+     }
      for(const target of ['general','input','desktop','timer','update','cats']){
         q('#nav-'+target).click();await wait(65);
         if(q('#'+target).hidden || q('#pages').scrollWidth>q('#pages').clientWidth+1)throw Error('Page overflow '+target)

@@ -7,6 +7,7 @@ mod input;
 mod keycaps;
 mod mouse;
 mod pet_menu;
+mod quick;
 mod update;
 use desktop::{autostart_enabled, pick_fullscreen_app, set_autostart};
 use pet_menu::popup;
@@ -249,8 +250,10 @@ fn reset_position(app: AppHandle) -> Result<(), String> {
 }
 #[tauri::command]
 async fn show_pet_menu(app: AppHandle, window: WebviewWindow) -> Result<(), String> {
-    let menu = popup(&app).map_err(|e| e.to_string())?;
-    window.popup_menu(&menu).map_err(|e| e.to_string())
+    if window.label() != "main" {
+        return Err("窗口不匹配".into());
+    }
+    quick::open(&app, None).or_else(|_| quick::native(&app))
 }
 fn panel(app: &AppHandle, page: &str) -> tauri::Result<()> {
     if let Some(w) = app.get_webview_window("settings") {
@@ -266,7 +269,7 @@ fn panel(app: &AppHandle, page: &str) -> tauri::Result<()> {
             .additional_browser_args(WEBVIEW_ARGS)
             .data_directory(st.root.join("webview"))
             .title("PawDesk · 设置")
-            .inner_size(820., 620.)
+            .inner_size(930., 704.)
             .min_inner_size(745., 540.)
             .focused(!st.smoke)
             .focusable(!st.smoke)
@@ -543,13 +546,11 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     if !smoke {
         mouse::install(w.hwnd()?.0);
     }
-    let menu = popup(app.handle())?;
     let icon = app.default_window_icon().ok_or("缺少托盘图标")?.clone();
     let _tray = TrayIconBuilder::with_id("pet")
         .icon(icon)
         .tooltip(pet_menu::title(&prefs))
-        .menu(&menu)
-        .show_menu_on_left_click(true)
+        .on_tray_icon_event(quick::tray_event)
         .build(app)?;
     w.show()?;
     let handle = app.handle().clone();
@@ -618,6 +619,8 @@ fn run(
             reset_window_bounds,
             begin_drag,
             show_pet_menu,
+            quick::quick_ready,
+            quick::quick_action,
             check_update,
             cancel_update,
             update_status,

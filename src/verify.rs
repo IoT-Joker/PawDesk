@@ -53,7 +53,7 @@ pub fn run(app: AppHandle) {
         let check = |name: &str| -> Result<(), String> {
             let attempts = if name == "main-sleep" { 560 } else { 130 };
             for _ in 0..attempts {
-                for w in ["main", "settings"] {
+                for w in ["main", "settings", "quick"] {
                     if let Ok(s) = fs::read_to_string(state.root.join(format!("{w}-error.json"))) {
                         return Err(s);
                     }
@@ -95,7 +95,8 @@ pub fn run(app: AppHandle) {
                 Ok(())
             };
             check_dance(false)?;
-            dispatch(&app, "dance");
+            quick::open(&app, None)?;
+            check("quick-panel")?;
             check("main-dance")?;
             check_dance(true)?;
             state.test_step.store(1, Ordering::Relaxed);
@@ -127,7 +128,8 @@ pub fn run(app: AppHandle) {
                 dispatch(&app, &format!("swap-{breed}"));
                 check(&format!("main-dance-{breed}"))?;
             }
-            dispatch(&app, "dance");
+            quick::open(&app, None)?;
+            check("quick-checked")?;
             check("main-stopped")?;
             check_dance(false)?;
             apply(&app, json!({"breed":"wangcai"}))?;
