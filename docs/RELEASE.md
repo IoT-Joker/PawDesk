@@ -10,7 +10,21 @@
 .\tools\prepare-release.ps1 -Notes '本次更新的简短说明'
 ```
 
-## 上传与验收
+## 绿联备用来源
+
+正式版使用一个长期有效、允许匿名下载的 `PawDesk` 文件夹分享。配套的文件收集邀请须指向同一目录并按上传人名称分文件夹。请只在此目录存放公开发行包。读链接会进入 EXE，收集链接只供发布机使用。绿联网页、链接有效期或权限变化都可能使备用通道失效。
+
+发布机从 `.release/ugreen.dpapi` 读取当前 Windows 用户加密的 `share` 和 `collect` 配置。`prepare-release.ps1` 只把读链接作为 `PAWDESK_NAS_SHARE` 传给 Cargo。没有设置该变量的普通源码构建只查 GitHub。切勿将邀请地址、含链接的明文配置或密钥提交到仓库。
+
+发布机需要 Chrome 或 Edge。首次启用时先将一个已签名版本放在 `PawDesk/PawDesk-v主.次.修订` 下。以后每个版本使用单独目录。签署后，先准备 GitHub 草稿，再执行以下命令。
+
+```powershell
+.\tools\publish-nas.ps1 -Mode Publish
+```
+
+该命令验证签名、文件哈希和 EXE 内的只读地址，查重后只上传对应版本的两个文件。随后使用客户端的 WebView2 代码匿名下载，逐字节比对，并复查同版本不会下载 EXE。发布等于立刻让备用通道可见。若上传完成但读回中断，用 `-Mode Readback` 重验。默认的 `-Mode Check` 只核对本地包和远端目录。请勿重复上传同一版本。
+
+## GitHub 上传与验收
 
 将本次提交推送到 [PawDesk](https://github.com/IoT-Joker/PawDesk)。创建以 `v` 开头的版本标签和 GitHub Release 草稿，目标设为本次提交。上传 `PawDesk.exe` 和 `latest.json`，检查附件大小及 SHA-256。确认后发布为 Latest 正式版。旧客户端通过[固定清单地址](https://github.com/IoT-Joker/PawDesk/releases/latest/download/latest.json)查找版本，只接受版本号更高且签名有效的文件。
 

@@ -3,8 +3,13 @@
 param([Parameter(Mandatory)][string]$Notes)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
+$oldShare = $env:PAWDESK_NAS_SHARE
 Push-Location -LiteralPath $root
 try {
+    if (Test-Path -LiteralPath '.release\ugreen.dpapi') {
+        . "$PSScriptRoot\mirror-config.ps1"
+        $env:PAWDESK_NAS_SHARE = (Get-PawDeskMirror).share
+    }
     $meta = cargo metadata --locked --no-deps --format-version 1 | ConvertFrom-Json
     if ($LASTEXITCODE -ne 0) { throw 'Could not read Cargo metadata' }
     $version = (Get-Content -LiteralPath tauri.conf.json -Raw | ConvertFrom-Json).version
@@ -31,7 +36,11 @@ try {
     $exe = Join-Path $dist 'PawDesk.exe'
     Copy-Item -LiteralPath $src -Destination $exe
     & "$PSScriptRoot\sign.ps1" -Binary $exe -Notes $Notes
+    if (Test-Path -LiteralPath '.release\ugreen.dpapi') {
+        & "$PSScriptRoot\publish-nas.ps1" -Mode Check
+    }
     Write-Output "Ready for GitHub Release v$version in $dist"
 } finally {
+    $env:PAWDESK_NAS_SHARE = $oldShare
     Pop-Location
 }

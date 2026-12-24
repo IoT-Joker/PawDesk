@@ -150,8 +150,8 @@
  const progress=create('progress',{max:100,value:0});
  const currentLabel=create('h3',{}),message=create('p',{});
  pages.update.append(create('div',{id:'updateBox'},create('img',{src:'mark.png',alt:''}),create('div',{className:'space'},currentLabel,message,progress,updateActions)),
-    title('更新方式'),toggle('autoUpdate','自动更新','启动前检查 GitHub，有新版就先更新再显示桌宠。运行中每 6 小时后台检查，不会强制重启。'),
-    title('关于 PawDesk'),create('p',{},'猫爪桌面 · Windows x64 · 猫咪、外设及音效来自 Chingyim 的 Clack Clack'),create('p',{},'更新仅来自 IoT-Joker / PawDesk 的 GitHub Releases。版本清单使用 Ed25519 验签，程序文件核对大小与 SHA-256。'),
+    title('更新方式'),toggle('autoUpdate','自动更新','启动时先更新再显示桌宠。运行中每 6 小时后台检查，不会强制重启。'),
+    title('关于 PawDesk'),create('p',{},'猫爪桌面 · Windows x64 · 猫咪、外设及音效来自 Chingyim 的 Clack Clack'),create('p',{id:'updateSources'},'优先从 GitHub 检查更新。清单使用 Ed25519 验签，程序文件核对大小与 SHA-256。'),
     group(btn('查看 GitHub 仓库',()=>invoke('open_link'))),
     tip('更新不会安装系统服务，也不会上传按键、声音或你的偏好。若网络不可用，现有版本可继续运行。'));
  const refreshUpdate=(version,u)=>{
@@ -162,7 +162,8 @@
       message.textContent='v'+u.version+' 已校验。'+(p.autoUpdate?'下次启动会自动切换。':'点击按钮后切换。')+(u.notes?'\n'+u.notes:'');
       updateActions.append(btn('立即重启更新',()=>invoke('restart_for_update'),'primary'));
    }else if(u?.state==='checking'||u?.state==='downloading'){
-      progress.value=u.percent||0;message.textContent=progress.hidden?'正在查询 GitHub…':'正在下载 v'+u.version+' · '+u.percent+'%';
+      const source=u.nas?'绿联 NAS':'GitHub';
+      progress.value=u.percent||0;message.textContent=progress.hidden?'正在查询 '+source+'…':'正在从 '+source+' 下载 v'+u.version+' · '+u.percent+'%';
       updateActions.append(btn('取消',()=>invoke('cancel_update')));
    }else{
       message.textContent=u?.state==='error'?u.message:u?.state==='current'?'已是最新版本。':'检查并准备可用的新版本，保留现有设置。';
@@ -170,6 +171,7 @@
    }
  };
  let software=await invoke('update_status');
+ if(software.nas)$('updateSources').textContent='优先从 GitHub 检查更新，访问失败时尝试绿联 NAS。两个来源都验证签名、文件大小和 SHA-256。';
  $('version').textContent='PawDesk   v'+software.current;
  function refresh(){
     const cat=cats.find(c=>c.id===p.breed)||cats[0];

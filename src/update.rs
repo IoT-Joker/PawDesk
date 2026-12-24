@@ -1,5 +1,6 @@
-//! Signed GitHub releases for the portable Windows app. Downloads never select URLs
-//! or destination paths from the network. A pending update is re-verified at startup.
+//! Signed GitHub releases with an optional, read-only NAS mirror. Destination
+//! paths are fixed locally. A pending update is re-verified at startup.
+mod nas;
 use super::*;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use ed25519_dalek::{Signature, VerifyingKey};
@@ -43,7 +44,12 @@ fn version(s: &str) -> Result<[u32; 3], String> {
     list.try_into().map_err(|_| bad.into())
 }
 
-#[derive(Debug)]
+struct Package {
+    release: Release,
+    raw: Vec<u8>,
+    data: Vec<u8>,
+}
+#[derive(Clone, Debug)]
 struct Release {
     tag: String,
     size: u64,
@@ -324,26 +330,81 @@ fn stage(
     store_asset(&dir.join("latest.json"), raw)
 }
 
-fn startup_check(dir: &Path) -> Result<(), String> {
-    let (release, raw) = bounded(CHECK_WAIT, |_| latest())?;
-    if !release.newer() {
-        return Ok(());
-    }
-    if let Ok((cached, _)) = pending(dir) {
-        if version(&cached.tag)? >= version(&release.tag)? {
-            return Ok(());
+fn prepare(
+    dir: &Path,
+    startup: bool,
+    check: &dyn Fn() -> Result<(), String>,
+    mut notify: impl FnMut(Value),
+) -> Result<Option<Release>, String> {
+    let mut last = None;
+    let mut progress = |release: Option<&Release>, percent: u64, nas: bool| {
+        let Some(release) = release else {
+            notify(json!({"state":"checking","nas":nas}));
+            return;
+        };
+        if last != Some((percent, nas)) {
+            last = Some((percent, nas));
+            notify(
+                json!({"state":"downloading","version":release.tag,"percent":percent,"nas":nas}),
+            );
         }
-    }
-    let data = bounded(DOWNLOAD_WAIT, move |deadline| {
-        download(&release, |_| {
-            if Instant::now() < deadline {
-                Ok(())
-            } else {
-                Err("下载更新超时".into())
+    };
+    let mut known = None;
+    let mut github = || -> Result<Option<Package>, String> {
+        let (release, raw) = bounded(CHECK_WAIT, |_| latest())?;
+        check()?;
+        if !release.newer() {
+            return Ok(None);
+        }
+        if let Ok((cached, _)) = pending(dir) {
+            if version(&cached.tag)? >= version(&release.tag)? {
+                return Ok(None);
             }
-        })
-    })?;
-    stage(dir, &raw, &data, || Ok(()))
+        }
+        known = Some(release.clone());
+        progress(Some(&release), 0, false);
+        let data = if startup {
+            let target = release.clone();
+            bounded(DOWNLOAD_WAIT, move |deadline| {
+                download(&target, |_| {
+                    if Instant::now() < deadline {
+                        Ok(())
+                    } else {
+                        Err("下载更新超时".into())
+                    }
+                })
+            })?
+        } else {
+            download(&release, |percent| {
+                check()?;
+                progress(Some(&release), percent, false);
+                Ok(())
+            })?
+        };
+        Ok(Some(Package { release, raw, data }))
+    };
+    let package = match github() {
+        Ok(value) => value,
+        Err(primary) => {
+            check()?;
+            // Do not hold up a verified, staged update for an unavailable server.
+            if !nas::enabled() || pending(dir).is_ok() {
+                return Err(primary);
+            }
+            progress(None, 0, true);
+            nas::fetch(dir, CURRENT, known.as_ref(), check, |r, p| {
+                progress(Some(r), p, true);
+            })
+            .map_err(|e| format!("GitHub 更新未完成。{e}"))?
+        }
+    };
+    check()?;
+    if let Some(pkg) = package {
+        stage(dir, &pkg.raw, &pkg.data, check)?;
+        Ok(Some(pkg.release))
+    } else {
+        Ok(None)
+    }
 }
 
 fn fetch(app: &AppHandle) -> Result<Value, String> {
@@ -360,29 +421,10 @@ fn fetch(app: &AppHandle) -> Result<Value, String> {
             Ok(())
         }
     };
-    let (release, raw) = latest()?;
-    check()?;
-    if !release.newer() {
-        return Ok(json!({"state":"current","version":CURRENT}));
+    match prepare(&dir, false, &check, |v| u.set(app, v))? {
+        Some(r) => Ok(ready_status(&r)),
+        None => Ok(json!({"state":"current","version":CURRENT})),
     }
-    let mut percent = 0;
-    u.set(
-        app,
-        json!({"state":"downloading","version":release.tag,"percent":0}),
-    );
-    let data = download(&release, |new_percent| {
-        check()?;
-        if new_percent != percent {
-            percent = new_percent;
-            u.set(
-                app,
-                json!({"state":"downloading","version":release.tag,"percent":percent}),
-            );
-        }
-        Ok(())
-    })?;
-    stage(&dir, &raw, &data, check)?;
-    Ok(ready_status(&release))
 }
 fn start(app: AppHandle) {
     let st = app.state::<Local>();
@@ -412,7 +454,7 @@ pub fn cancel_update(state: State<Local>) {
 #[tauri::command]
 pub fn update_status(state: State<Local>) -> Value {
     let status = state.updates.status.lock().unwrap().clone();
-    json!({"current":CURRENT,"update":status})
+    json!({"current":CURRENT,"update":status,"nas":nas::enabled()})
 }
 #[tauri::command]
 pub fn restart_for_update(app: AppHandle, window: WebviewWindow) -> Result<(), String> {
@@ -486,8 +528,8 @@ impl Updates {
             return false;
         }
         if automatic && !manual {
-            let state = match startup_check(&dir) {
-                Ok(()) => json!({"state":"current","version":CURRENT}),
+            let state = match prepare(&dir, true, &|| Ok(()), |_| {}) {
+                Ok(_) => json!({"state":"current","version":CURRENT}),
                 Err(e) => json!({"state":"error","message":e}),
             };
             *self.status.lock().unwrap() = state;
