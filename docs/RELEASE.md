@@ -10,13 +10,13 @@
 .\tools\prepare-release.ps1 -Notes '本次更新的简短说明'
 ```
 
-## 可选的 Gitee 发行版
+## Gitee 发行版
 
-0.1.6 正式版包含 GitHub 和 NAS。后续构建可设置 `PAWDESK_GITEE_REPO` 为验证过的公开仓库路径，格式为 `所有者/仓库名`。不填则跳过 Gitee。该参数只在编译时生效，不包含网址、账号口令或令牌。设置后客户端先访问 GitHub，失败后尝试 Gitee，最后尝试已配置的 NAS。每个直连来源启动检查最多 5 秒、程序下载最多 45 秒。
+0.1.7 默认使用 [git_Joker/PawDesk](https://gitee.com/git_Joker/PawDesk)。0.1.6 的程序只支持 GitHub 和 NAS。发布构建时不需要提供 Gitee 凭据。仅在维护其他镜像时才用编译环境变量 `PAWDESK_GITEE_REPO` 覆盖默认仓库，格式为 `所有者/仓库名`。客户端先访问 GitHub，失败后尝试 Gitee，最后尝试已配置的 NAS。每个直连来源启动检查最多 5 秒、程序下载最多 45 秒。
 
 将同一份已签名的 `latest.json` 和 `PawDesk.exe` 上传至 Gitee 正式发行版，标签与 GitHub 一致，例如 `v0.1.7`。客户端按 [Gitee 发行版附件路径](https://blog.gitee.com/2022/08/18/update/)读取 `releases/download/latest/latest.json`。如果 GitHub 已经提供可信清单，只向 Gitee 请求该清单指定版本的 `releases/download/v版本号/PawDesk.exe`。只有原始签名和程序散列均匹配才可安装，仓库名不会改变签名中的产品标识。
 
-保留相同的编译环境变量，在发布机运行以下命令做匿名下载核对。该检查只比对正式包，不会安装程序。
+同步时让两边的主分支和版本标签指向相同的已发布提交。先上传程序，最后上传清单。发布机可用以下命令匿名下载并核对签名、大小、摘要和本地文件。检查不会安装或发布程序。默认比对当前源码版本。如果候选版还未发布，可在执行前设置 `$env:PAWDESK_VERIFY_GITEE_VERSION='0.1.6'` 来验证上一正式版，完成后清除此变量。它只影响这个测试。
 
 ```powershell
 cargo test --locked --release update::tests::gitee_release_readback -- --ignored --exact --nocapture

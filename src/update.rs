@@ -1,4 +1,4 @@
-//! Signed GitHub releases with optional read-only Gitee and NAS mirrors. Destination
+//! Signed GitHub releases with a Gitee mirror and an optional NAS. Destination
 //! paths are fixed locally. A pending update is re-verified at startup.
 mod nas;
 use super::*;
@@ -15,6 +15,8 @@ use std::{
 use windows_sys::Win32::Networking::WinHttp::*;
 
 const CHANNEL: &str = "IoT-Joker/PawDesk";
+// The release signer and product ID stay the same on every download host.
+const GITEE_REPO: &str = "git_Joker/PawDesk";
 const CURRENT: &str = env!("CARGO_PKG_VERSION");
 const LIMIT: u64 = 96 * 1024 * 1024;
 const META_LIMIT: u64 = 48 * 1024;
@@ -311,7 +313,7 @@ fn mirror_repo(s: &'static str) -> Option<Direct> {
     (valid(owner) && valid(repo)).then_some(Direct::Gitee(s))
 }
 fn gitee() -> Option<Direct> {
-    option_env!("PAWDESK_GITEE_REPO").and_then(mirror_repo)
+    mirror_repo(option_env!("PAWDESK_GITEE_REPO").unwrap_or(GITEE_REPO))
 }
 
 impl Direct {
@@ -700,6 +702,22 @@ mod tests {
     use super::*;
     use ed25519_dalek::{Signer, SigningKey};
     #[test]
+    fn default_gitee_routes_use_the_public_pawdesk_mirror() {
+        let mirror = mirror_repo(GITEE_REPO).unwrap();
+        assert_eq!(mirror.host(), "gitee.com");
+        assert_eq!(
+            mirror.manifest(),
+            "/git_Joker/PawDesk/releases/download/latest/latest.json"
+        );
+        assert_eq!(
+            mirror.asset("0.1.6"),
+            "/git_Joker/PawDesk/releases/download/v0.1.6/PawDesk.exe"
+        );
+        if option_env!("PAWDESK_GITEE_REPO").is_none() {
+            assert_eq!(gitee(), Some(mirror));
+        }
+    }
+    #[test]
     fn gitee_only_accepts_a_fixed_repository_and_uses_its_own_latest_route() {
         for s in [
             "",
@@ -777,13 +795,17 @@ mod tests {
     #[test]
     #[ignore = "maintainer only: verify the live Gitee release, without installing"]
     fn gitee_release_readback() {
-        let site = gitee().expect("Set PAWDESK_GITEE_REPO to the publishing repository");
+        let site = gitee().expect("Invalid Gitee repository");
         let (release, raw) = site.latest().unwrap();
-        assert_eq!(release.tag, CURRENT);
-        let dist = PathBuf::from(format!(".release/dist/v{CURRENT}"));
+        // A candidate build can verify the last published release before it is promoted.
+        let expected =
+            std::env::var("PAWDESK_VERIFY_GITEE_VERSION").unwrap_or_else(|_| CURRENT.to_owned());
+        assert_eq!(release.tag, expected);
+        let dist = PathBuf::from(format!(".release/dist/v{}", release.tag));
         assert_eq!(raw, fs::read(dist.join("latest.json")).unwrap());
         let data = download(site, &release, |_| Ok(())).unwrap();
         assert!(data == fs::read(dist.join("PawDesk.exe")).unwrap());
+        println!("Gitee v{} verified ({} bytes)", release.tag, data.len());
     }
     fn sample(product: &str, tag: &str) -> (Vec<u8>, String) {
         // Ephemeral unit-test key, independent of the release public key.

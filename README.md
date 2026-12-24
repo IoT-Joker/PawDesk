@@ -2,7 +2,7 @@
 
 让一只猫坐在 Windows 桌面上。你在别的窗口打字，它就把爪子伸到键盘上。打开游戏或听歌时，还能换成手柄和打碟台。
 
-**[下载 Windows x64 便携版](https://github.com/IoT-Joker/PawDesk/releases/latest/download/PawDesk.exe)**　·　[版本记录](https://github.com/IoT-Joker/PawDesk/releases)　·　[素材与署名](ASSETS.md)
+**Windows x64 便携版**　[GitHub 下载](https://github.com/IoT-Joker/PawDesk/releases/latest/download/PawDesk.exe)　·　[Gitee 下载](https://gitee.com/git_Joker/PawDesk/releases/download/latest/PawDesk.exe)　·　[版本记录](https://github.com/IoT-Joker/PawDesk/releases)　·　[素材与署名](ASSETS.md)
 
 <p align="center">
   <img src="docs/typing.png" width="32%" alt="黑猫按下 A 键，爪边浮出同色的猫球气泡">
@@ -44,9 +44,11 @@
 
 ### 更新如何生效
 
-每次启动先检查 [GitHub Releases](https://github.com/IoT-Joker/PawDesk/releases/latest)。发现新版时先下载、校验并切换，再显示桌宠。启动时等待 GitHub 版本检查最多 5 秒，下载最多 45 秒。
+启用自动更新后，每次启动先检查 [GitHub Releases](https://github.com/IoT-Joker/PawDesk/releases/latest)。0.1.7 增加了 [Gitee 发行版](https://gitee.com/git_Joker/PawDesk/releases)作为第二个来源。GitHub 检查或下载失败时尝试 Gitee。如果 GitHub 已经提供有效的签名清单，Gitee 只用于下载该版本的程序。两个直连来源分别最多等待 5 秒检查版本、45 秒下载程序。
 
-从 0.1.6 起，正式版在 GitHub 检查或下载失败后会尝试绿联 NAS。本地已有有效更新包时可直接安装。备用通道使用独立的 WebView2 私密会话访问公开分享页，先读签名清单，只有版本更高才下载程序。绿联检查最多再等 35 秒，下载最多再等 120 秒。网络较慢时，猫咪可能要过一会儿才出现。两边都不可用时仍可使用本地版本。
+两个直连来源都失败时，已配置绿联 NAS 的版本会在独立的 WebView2 私密会话里访问分享页。绿联检查最多再等 35 秒，下载最多再等 120 秒。所有来源共用同一套签名和文件校验，只有更高版本可以安装。更新完成后才显示桌宠。离线时可继续使用本地版本。
+
+0.1.6 只支持 GitHub 和绿联 NAS，升级到 0.1.7 后才会自动尝试 Gitee。手动下载时可以选择上方的 Gitee 链接。两个发行站点使用相同的程序和签名清单。
 
 如果你使用 0.1.5 或更早的版本且连不上 GitHub，请先从托盘退出，手动用发布者提供的 0.1.6 或更高版本替换原来的 `PawDesk.exe`，保留旁边的 `runtime` 文件夹。
 
