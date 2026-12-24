@@ -162,7 +162,7 @@
       message.textContent='v'+u.version+' 已校验。'+(p.autoUpdate?'下次启动会自动切换。':'点击按钮后切换。')+(u.notes?'\n'+u.notes:'');
       updateActions.append(btn('立即重启更新',()=>invoke('restart_for_update'),'primary'));
    }else if(u?.state==='checking'||u?.state==='downloading'){
-      const source=u.nas?'绿联 NAS':'GitHub';
+      const source=u.source||'GitHub';
       progress.value=u.percent||0;message.textContent=progress.hidden?'正在查询 '+source+'…':'正在从 '+source+' 下载 v'+u.version+' · '+u.percent+'%';
       updateActions.append(btn('取消',()=>invoke('cancel_update')));
    }else{
@@ -171,7 +171,8 @@
    }
  };
  let software=await invoke('update_status');
- if(software.nas)$('updateSources').textContent='优先从 GitHub 检查更新，访问失败时尝试绿联 NAS。两个来源都验证签名、文件大小和 SHA-256。';
+ const fallback=[software.gitee&&'Gitee',software.nas&&'绿联 NAS'].filter(Boolean);
+ if(fallback.length)$('updateSources').textContent='优先使用 GitHub，访问失败时依次尝试'+fallback.join('、')+'。每个来源都验证签名、文件大小和 SHA-256。';
  $('version').textContent='PawDesk   v'+software.current;
  function refresh(){
     const cat=cats.find(c=>c.id===p.breed)||cats[0];

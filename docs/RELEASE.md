@@ -10,11 +10,23 @@
 .\tools\prepare-release.ps1 -Notes '本次更新的简短说明'
 ```
 
+## 可选的 Gitee 发行版
+
+0.1.6 正式版包含 GitHub 和 NAS。后续构建可设置 `PAWDESK_GITEE_REPO` 为验证过的公开仓库路径，格式为 `所有者/仓库名`。不填则跳过 Gitee。该参数只在编译时生效，不包含网址、账号口令或令牌。设置后客户端先访问 GitHub，失败后尝试 Gitee，最后尝试已配置的 NAS。每个直连来源启动检查最多 5 秒、程序下载最多 45 秒。
+
+将同一份已签名的 `latest.json` 和 `PawDesk.exe` 上传至 Gitee 正式发行版，标签与 GitHub 一致，例如 `v0.1.7`。客户端按 [Gitee 发行版附件路径](https://blog.gitee.com/2022/08/18/update/)读取 `releases/download/latest/latest.json`。如果 GitHub 已经提供可信清单，只向 Gitee 请求该清单指定版本的 `releases/download/v版本号/PawDesk.exe`。只有原始签名和程序散列均匹配才可安装，仓库名不会改变签名中的产品标识。
+
+保留相同的编译环境变量，在发布机运行以下命令做匿名下载核对。该检查只比对正式包，不会安装程序。
+
+```powershell
+cargo test --locked --release update::tests::gitee_release_readback -- --ignored --exact --nocapture
+```
+
 ## 绿联备用来源
 
 正式版使用一个长期有效、允许匿名下载的 `PawDesk` 文件夹分享。配套的文件收集邀请须指向同一目录并按上传人名称分文件夹。请只在此目录存放公开发行包。读链接会进入 EXE，收集链接只供发布机使用。绿联网页、链接有效期或权限变化都可能使备用通道失效。
 
-发布机从 `.release/ugreen.dpapi` 读取当前 Windows 用户加密的 `share` 和 `collect` 配置。`prepare-release.ps1` 只把读链接作为 `PAWDESK_NAS_SHARE` 传给 Cargo。没有设置该变量的普通源码构建只查 GitHub。切勿将邀请地址、含链接的明文配置或密钥提交到仓库。
+发布机从 `.release/ugreen.dpapi` 读取当前 Windows 用户加密的 `share` 和 `collect` 配置。`prepare-release.ps1` 只把读链接作为 `PAWDESK_NAS_SHARE` 传给 Cargo。没有设置该变量的构建跳过 NAS。切勿将邀请地址、含链接的明文配置或密钥提交到仓库。
 
 发布机需要 Chrome 或 Edge。首次启用时先将一个已签名版本放在 `PawDesk/PawDesk-v主.次.修订` 下。以后每个版本使用单独目录。签署后，先准备 GitHub 草稿，再执行以下命令。
 

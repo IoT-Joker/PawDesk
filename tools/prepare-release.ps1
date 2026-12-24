@@ -6,6 +6,14 @@ $root = Split-Path -Parent $PSScriptRoot
 $oldShare = $env:PAWDESK_NAS_SHARE
 Push-Location -LiteralPath $root
 try {
+    if ($null -ne $env:PAWDESK_GITEE_REPO) {
+        $parts = $env:PAWDESK_GITEE_REPO.Split('/')
+        if ($parts.Count -ne 2 -or ($parts | Where-Object {
+            $_ -cnotmatch '\A[A-Za-z0-9][A-Za-z0-9_.-]{0,99}\z' -or $_.EndsWith('.') -or $_.EndsWith('.git')
+        } | Measure-Object).Count -gt 0) {
+            throw 'PAWDESK_GITEE_REPO requires owner/repository only'
+        }
+    }
     if (Test-Path -LiteralPath '.release\ugreen.dpapi') {
         . "$PSScriptRoot\mirror-config.ps1"
         $env:PAWDESK_NAS_SHARE = (Get-PawDeskMirror).share

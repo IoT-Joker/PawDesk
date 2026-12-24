@@ -1,4 +1,4 @@
-//! Signed GitHub releases with an optional, read-only NAS mirror. Destination
+//! Signed GitHub releases with optional read-only Gitee and NAS mirrors. Destination
 //! paths are fixed locally. A pending update is re-verified at startup.
 mod nas;
 use super::*;
@@ -291,22 +291,83 @@ fn bounded<T: Send + 'static>(
         .map_err(|_| "启动检查超时，已继续运行本地版本".to_string())?
 }
 
-fn latest() -> Result<(Release, Vec<u8>), String> {
-    let raw = bytes(
-        "github.com",
-        &format!("/{CHANNEL}/releases/latest/download/latest.json"),
-        META_LIMIT,
-    )?;
-    Ok((verify(&raw)?, raw))
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Direct {
+    GitHub,
+    Gitee(&'static str),
+}
+
+fn mirror_repo(s: &'static str) -> Option<Direct> {
+    let (owner, repo) = s.split_once('/')?;
+    let valid = |part: &str| {
+        (1..=100).contains(&part.len())
+            && part.as_bytes()[0].is_ascii_alphanumeric()
+            && part
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_' | b'.'))
+            && !part.ends_with('.')
+            && !part.ends_with(".git")
+    };
+    (valid(owner) && valid(repo)).then_some(Direct::Gitee(s))
+}
+fn gitee() -> Option<Direct> {
+    option_env!("PAWDESK_GITEE_REPO").and_then(mirror_repo)
+}
+
+impl Direct {
+    fn label(self) -> &'static str {
+        match self {
+            Self::GitHub => "GitHub",
+            Self::Gitee(_) => "Gitee",
+        }
+    }
+    fn host(self) -> &'static str {
+        match self {
+            Self::GitHub => "github.com",
+            Self::Gitee(_) => "gitee.com",
+        }
+    }
+    fn manifest(self) -> String {
+        match self {
+            Self::GitHub => format!("/{CHANNEL}/releases/latest/download/latest.json"),
+            Self::Gitee(repo) => format!("/{repo}/releases/download/latest/latest.json"),
+        }
+    }
+    fn asset(self, tag: &str) -> String {
+        let repo = match self {
+            Self::GitHub => CHANNEL,
+            Self::Gitee(repo) => repo,
+        };
+        format!("/{repo}/releases/download/v{tag}/PawDesk.exe")
+    }
+    fn latest(self) -> Result<(Release, Vec<u8>), String> {
+        let raw = bytes(self.host(), &self.manifest(), META_LIMIT)?;
+        Ok((verify(&raw)?, raw))
+    }
+}
+
+fn direct_sources<T>(
+    mirror: Option<Direct>,
+    mut attempt: impl FnMut(Direct) -> Result<T, String>,
+    before_retry: impl FnOnce() -> Result<(), String>,
+) -> Result<T, String> {
+    match (attempt(Direct::GitHub), mirror) {
+        (Err(_), Some(site)) => {
+            before_retry()?;
+            attempt(site).map_err(|e| format!("GitHub 和 Gitee 更新未完成。{e}"))
+        }
+        (result, _) => result,
+    }
 }
 
 fn download(
+    site: Direct,
     release: &Release,
     mut progress: impl FnMut(u64) -> Result<(), String>,
 ) -> Result<Vec<u8>, String> {
-    let path = format!("/{CHANNEL}/releases/download/v{}/PawDesk.exe", release.tag);
+    let path = site.asset(&release.tag);
     let mut data = Vec::with_capacity(release.size as usize);
-    get("github.com", &path, release.size, |chunk| {
+    get(site.host(), &path, release.size, |chunk| {
         data.extend_from_slice(chunk);
         progress(data.len() as u64 * 100 / release.size)
     })?;
@@ -337,36 +398,45 @@ fn prepare(
     mut notify: impl FnMut(Value),
 ) -> Result<Option<Release>, String> {
     let mut last = None;
-    let mut progress = |release: Option<&Release>, percent: u64, nas: bool| {
+    let mut progress = |release: Option<&Release>, percent: u64, source: &'static str| {
         let Some(release) = release else {
-            notify(json!({"state":"checking","nas":nas}));
+            notify(json!({"state":"checking","source":source}));
             return;
         };
-        if last != Some((percent, nas)) {
-            last = Some((percent, nas));
+        if last != Some((percent, source)) {
+            last = Some((percent, source));
             notify(
-                json!({"state":"downloading","version":release.tag,"percent":percent,"nas":nas}),
+                json!({"state":"downloading","version":release.tag,"percent":percent,"source":source}),
             );
         }
     };
-    let mut known = None;
-    let mut github = || -> Result<Option<Package>, String> {
-        let (release, raw) = bounded(CHECK_WAIT, |_| latest())?;
+    let mut known: Option<(Release, Vec<u8>)> = None;
+    let attempt = |site: Direct| -> Result<Option<Package>, String> {
         check()?;
-        if !release.newer() {
-            return Ok(None);
-        }
-        if let Ok((cached, _)) = pending(dir) {
-            if version(&cached.tag)? >= version(&release.tag)? {
+        // If GitHub supplied a signed release but lost the EXE connection, ask
+        // the mirror only for that exact asset. A lagging mirror cannot lower the version.
+        if known.is_none() {
+            if site != Direct::GitHub {
+                progress(None, 0, site.label())
+            }
+            let (release, raw) = bounded(CHECK_WAIT, move |_| site.latest())?;
+            check()?;
+            if !release.newer() {
                 return Ok(None);
             }
+            if let Ok((cached, _)) = pending(dir) {
+                if version(&cached.tag)? >= version(&release.tag)? {
+                    return Ok(None);
+                }
+            }
+            known = Some((release, raw));
         }
-        known = Some(release.clone());
-        progress(Some(&release), 0, false);
+        let (release, raw) = known.as_ref().ok_or("缺少签名清单")?;
+        progress(Some(release), 0, site.label());
         let data = if startup {
             let target = release.clone();
             bounded(DOWNLOAD_WAIT, move |deadline| {
-                download(&target, |_| {
+                download(site, &target, |_| {
                     if Instant::now() < deadline {
                         Ok(())
                     } else {
@@ -375,27 +445,39 @@ fn prepare(
                 })
             })?
         } else {
-            download(&release, |percent| {
+            download(site, release, |percent| {
                 check()?;
-                progress(Some(&release), percent, false);
+                progress(Some(release), percent, site.label());
                 Ok(())
             })?
         };
-        Ok(Some(Package { release, raw, data }))
+        Ok(Some(Package {
+            release: release.clone(),
+            raw: raw.clone(),
+            data,
+        }))
     };
-    let package = match github() {
+    let mirror = gitee();
+    let result = direct_sources(mirror, attempt, || {
+        check()?;
+        if pending(dir).is_ok() {
+            return Err("已准备本地更新".into());
+        }
+        Ok(())
+    });
+    let package = match result {
         Ok(value) => value,
         Err(primary) => {
             check()?;
-            // Do not hold up a verified, staged update for an unavailable server.
             if !nas::enabled() || pending(dir).is_ok() {
                 return Err(primary);
             }
-            progress(None, 0, true);
-            nas::fetch(dir, CURRENT, known.as_ref(), check, |r, p| {
-                progress(Some(r), p, true);
+            progress(None, 0, "绿联 NAS");
+            let minimum = known.as_ref().map(|(r, _)| r);
+            nas::fetch(dir, CURRENT, minimum, check, |r, p| {
+                progress(Some(r), p, "绿联 NAS")
             })
-            .map_err(|e| format!("GitHub 更新未完成。{e}"))?
+            .map_err(|e| format!("直连更新未完成。{e}"))?
         }
     };
     check()?;
@@ -454,7 +536,7 @@ pub fn cancel_update(state: State<Local>) {
 #[tauri::command]
 pub fn update_status(state: State<Local>) -> Value {
     let status = state.updates.status.lock().unwrap().clone();
-    json!({"current":CURRENT,"update":status,"nas":nas::enabled()})
+    json!({"current":CURRENT,"update":status,"nas":nas::enabled(),"gitee":gitee().is_some()})
 }
 #[tauri::command]
 pub fn restart_for_update(app: AppHandle, window: WebviewWindow) -> Result<(), String> {
@@ -617,6 +699,92 @@ fn apply_pending(base: &Path, guard: &fs::File) -> bool {
 mod tests {
     use super::*;
     use ed25519_dalek::{Signer, SigningKey};
+    #[test]
+    fn gitee_only_accepts_a_fixed_repository_and_uses_its_own_latest_route() {
+        for s in [
+            "",
+            "org",
+            "org/",
+            "org/..",
+            "org/name.git",
+            "org/other/path",
+            "org/evil?target=x",
+            "/bad/repo",
+            "https://bad.invalid/o/r",
+            "abc/x%2fy",
+            "abc/repo#name",
+            "abc/name\n",
+        ] {
+            assert!(mirror_repo(s).is_none(), "unexpected repo {s}");
+        }
+        let site = mirror_repo("my-org/PawDesk_mirror").unwrap();
+        assert_eq!(site.host(), "gitee.com");
+        assert_eq!(
+            site.manifest(),
+            "/my-org/PawDesk_mirror/releases/download/latest/latest.json"
+        );
+        assert_eq!(
+            site.asset("1.0.0"),
+            "/my-org/PawDesk_mirror/releases/download/v1.0.0/PawDesk.exe"
+        );
+        assert_eq!(
+            Direct::GitHub.manifest(),
+            "/IoT-Joker/PawDesk/releases/latest/download/latest.json"
+        );
+        assert_eq!(
+            Direct::GitHub.asset("1.0.0"),
+            "/IoT-Joker/PawDesk/releases/download/v1.0.0/PawDesk.exe"
+        );
+    }
+    #[test]
+    fn direct_order_skips_mirror_when_unnecessary_or_cancelled() {
+        let gh = Direct::GitHub;
+        let mirror = Direct::Gitee("mirror/test");
+        let mut calls = Vec::new();
+        let mut run = |site| {
+            calls.push(site);
+            Ok(site)
+        };
+        assert_eq!(
+            direct_sources(Some(mirror), &mut run, || panic!("unexpected retry")),
+            Ok(gh)
+        );
+        assert_eq!(calls, [gh]);
+        calls.clear();
+        let mut request = |site| {
+            calls.push(site);
+            if site == gh {
+                Err("offline".into())
+            } else {
+                Ok(site)
+            }
+        };
+        assert_eq!(
+            direct_sources(None, &mut request, || panic!("no mirror")),
+            Err("offline".into())
+        );
+        assert_eq!(
+            direct_sources(Some(mirror), &mut request, || Err("cancel".into())),
+            Err("cancel".into())
+        );
+        assert_eq!(
+            direct_sources(Some(mirror), &mut request, || Ok(())),
+            Ok(mirror)
+        );
+        assert_eq!(calls, [gh, gh, gh, mirror]);
+        assert!(direct_sources::<()>(Some(mirror), |_| Err("offline".into()), || Ok(())).is_err());
+    }
+    #[test]
+    #[ignore = "maintainer only: verify the live Gitee release, without installing"]
+    fn gitee_release_readback() {
+        let site = gitee().expect("Set PAWDESK_GITEE_REPO to the publishing repository");
+        let (release, raw) = site.latest().unwrap();
+        assert_eq!(release.tag, CURRENT);
+        let dist = PathBuf::from(format!(".release/dist/v{CURRENT}"));
+        assert_eq!(raw, fs::read(dist.join("latest.json")).unwrap());
+        let data = download(site, &release, |_| Ok(())).unwrap();
+        assert!(data == fs::read(dist.join("PawDesk.exe")).unwrap());
+    }
     fn sample(product: &str, tag: &str) -> (Vec<u8>, String) {
         // Ephemeral unit-test key, independent of the release public key.
         let k = SigningKey::from_bytes(&[7; 32]);
