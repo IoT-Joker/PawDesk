@@ -57,7 +57,7 @@ pub fn defaults() -> Value {
         "autoSwapTimes": [], "autoSwapFavoritesOnly": false,
         "scale": 1, "mirrorMode": false, "showKeyLabels": true,
         "showNumpad": false, "showKeyBubbles": true,
-        "followKeycaps": false, "privacyMode": false, "paused": false, "clickThrough": false,
+        "followKeycaps": false, "privacyMode": false, "paused": false, "dancing": false, "clickThrough": false,
         "hoverFade": false, "hoverOpacity": 35,
         "streamBackground": "transparent", "alwaysOnTop": true,
         "reducedMotion": false,
@@ -191,6 +191,7 @@ fn apply(settings: &mut Value, key: &str, value: &Value) -> Result<(), String> {
         | "followKeycaps"
         | "privacyMode"
         | "paused"
+        | "dancing"
         | "clickThrough"
         | "hoverFade"
         | "alwaysOnTop"
@@ -257,6 +258,14 @@ pub fn update(current: &Value, patch: &Value, path: &Path) -> Result<Value, Stri
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn dance_is_an_opt_in_boolean() {
+        let mut prefs = defaults();
+        assert!(apply(&mut prefs, "dancing", &json!(true)).is_ok());
+        assert!(apply(&mut prefs, "dancing", &json!("yes")).is_err());
+        apply(&mut prefs, "breed", &json!("calico")).unwrap();
+        assert_eq!(prefs["dancing"], true);
+    }
 
     #[test]
     fn only_bundled_click_sounds_and_valid_volumes_are_accepted() {

@@ -79,6 +79,7 @@ pub fn popup(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     let mut builder = MenuBuilder::new(app)
         .item(&cats)
         .item(&modes)
+        .item(&check("dance", t("dance"), p["dancing"] == true)?)
         .text("prefs", t("prefs"))
         .text("hide", t("hide"))
         .separator();
@@ -113,6 +114,9 @@ pub fn edit(id: &str, p: &Value) -> Option<Value> {
     if matches!(id, "desk" | "dj" | "game") {
         return Some(json!({"workMode":id}));
     }
+    if id == "dance" {
+        return Some(json!({"dancing":p["dancing"]!=true}));
+    }
     let (_, key) = TOGGLES.iter().find(|(action, _)| *action == id)?;
     Some(json!({(*key):p[*key]!=true}))
 }
@@ -128,6 +132,23 @@ pub fn refresh(app: &AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn dance_toggles_independently_of_coat_and_mode() {
+        let mut prefs = settings::defaults();
+        assert_eq!(prefs["dancing"], false);
+        assert_eq!(labels(&prefs)["dance"], "跳舞");
+        for breed in settings::BREEDS {
+            prefs["breed"] = json!(breed);
+            for mode in ["desk", "dj", "game"] {
+                prefs["workMode"] = json!(mode);
+                for enabled in [false, true] {
+                    prefs["dancing"] = json!(enabled);
+                    assert_eq!(edit("dance", &prefs), Some(json!({"dancing":!enabled})));
+                }
+            }
+        }
+    }
+
     #[test]
     fn menus_and_aliases() {
         let mut p = settings::defaults();

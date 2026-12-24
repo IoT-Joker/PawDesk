@@ -10,6 +10,18 @@
  let prefs=initial.settings,frame=initial.input,hidden=initial.hidden,pad={},levels={};
  let cat=prefs.breed,swap=null,last=0,beat=0,hover=false,demo=false,drag=null;
  const desk=new Desk(performance.now());
+ let skin=null,dancePose=null,danceTime=0,resumeAt=0;
+ async function prepareDance(coatReady){
+    skin=dancePose=null;
+    if(!prefs.dancing){danceTime=0;return}
+    try{
+       const [next]=await Promise.all([PawDance.prepare(cat),coatReady]);
+       if(prefs.dancing&&next.id===cat){skin=next;wake()}
+    }catch(error){
+       if(window.__pawTest)window.__pawTest.fail(error);
+       invoke('diag_note',{note:'dance artwork unavailable'})
+    }
+ }
  let controller=new Pad(),music=new Mixer(),transition=null;
  let nextRegions=0,first=true;
  const localKeys=new Set(),sounds=new Map();
@@ -28,6 +40,8 @@
  }
  const blocked=()=>hidden||prefs.paused||prefs.privacyMode||frame.systemPrivacy||frame.privacy||frame.paused;
  const scale=()=>prefs.scale*.84,sign=()=>prefs.mirrorMode?-1:1;
+ // Leave room above the ears at the largest desktop zoom.
+ const danceScale=()=>Math.min(1,(400/scale()-75)/315);
  const px=x=>230+sign()*(x-230)*scale(),py=y=>405+(y-405)*scale();
  function board(){
     const lang=prefs.keyboardLayout==='auto'?frame.inputLayout:prefs.keyboardLayout;
@@ -43,10 +57,16 @@
  function regions(){
     const s=scale();
     const area=(kind,x,y,w,h)=>({kind,x:px(sign()<0?x+w:x),y:py(y),width:s*w,height:s*h});
-    const {x,y}=desk.p.mouse,dx=desk.p.head.x,dy=desk.p.head.y;
-    const list=[area('ellipse',169+dx,72+dy,124,122),area('control',186+dx,101+dy,89,140),
-       area('ellipse',159,165,143,177),area('control',181,218,101,100),
-       area('ellipse',279,250,99,44),area('control',...images[gear()].rect)];
+    const {x,y}=desk.p.mouse,{x:dx,y:dy}=(dancePose||desk.p).head;
+    const body=(kind,x,y,w,h)=>{
+       if(!dancePose)return area(kind,x,y,w,h);
+       const size=danceScale(),a=size*(1+.024*dancePose.bounce),b=size*(1-.042*dancePose.bounce);
+       return area(kind,231+(x-231)*a,330+(y-330)*b-dancePose.jump*size,w*a,h*b)
+    };
+    const list=[body('ellipse',169+dx,72+dy,124,122),body('control',186+dx,101+dy,89,140),
+       body('ellipse',159,165,143,177),body('control',181,218,101,100),
+       body('ellipse',279,250,99,44),area('control',...images[gear()].rect)];
+    if(dancePose)for(const h of dancePose.paws)list.push(body('ellipse',h.x-18,h.y-18,36,36));
     if(prefs.workMode==='desk')list.push(area('ellipse',x-21,y-15,42,42));
     if(swap)list.push(area('control',19,90,425,235));
     invoke('set_hit_regions',{regions:list})
@@ -80,10 +100,12 @@
        ['typingActive','capsLock','systemPrivacy','inputLayout','privacy','paused'].some(key=>data[key]!==prior[key]))wake();
     if((data.typingActive&&!desk.anon)||next.some(key=>!desk.down.has(key)))click('keyboard');
     if(data.pulses?.some(p=>p.code.startsWith('Mouse')))click('mouse');
+    if(prefs.dancing&&!blocked()&&data.pulses?.length)resumeAt=performance.now()+350;
     desk.feed({...data,capLights:next,typingActive:data.typingActive&&!demo},prefs,board(),performance.now());
  }
  function choose(p){
     const switchMode=prefs.workMode!==p.workMode;
+    const changeDance=prefs.dancing!==p.dancing||p.breed!==cat;
     if(['paused','privacyMode','followKeycaps','workMode','showNumpad','keyboardLayout','showKeyBubbles'].some(k=>prefs[k]!==p[k])){
        reset();pad={};levels={};if(demo)endDemo()
     }
@@ -97,12 +119,14 @@
     if(!p.handoverSound||!swap||cat!==p.breed)sounds.get('handover')?.pause();
     for(const key of ['keyboard','mouse'])if(!p[key+'Sound'])sounds.get(prefs[key+'Tone'])?.pause();
     prefs=p;
+    let coatReady;
     if(cat!==p.breed){
        const old=cat;cat=p.breed;
        transition=null;
        const film=animate&&p.handoverAnimation?handover(old,cat):null;
        swap=film;
-       Promise.all([prepareCat(cat),film?.ready]).then(()=>{
+       coatReady=prepareCat(cat);
+       Promise.all([coatReady,film?.ready]).then(()=>{
          if(film&&swap===film)film.start=performance.now();
          wake()
        }).catch(error=>{
@@ -111,6 +135,7 @@
          invoke('diag_note',{note:'coat or handover artwork unavailable'})
        })
     }
+    if(changeDance)prepareDance(coatReady);
     prepare(gearKeys()).then(wake);fit()
  }
  function dot(x,y,r,col){
@@ -237,13 +262,14 @@
     if(demo)label('键盘演示 · Esc 结束',230,26);
     if(prefs.workMode==='desk'){
       if(p.caps&&!blocked()){
-         c.save();c.translate(231+p.head.x,Math.max(50+p.head.y,423-405/scale()));
+         const head=dancePose?.head||p.head;
+         c.save();c.translate(231+head.x,Math.max(50+head.y-(dancePose?.jump||0),423-405/scale()));
          c.globalAlpha*=p.caps;c.fillStyle='#edaf40';c.shadowColor='#ffc35c';c.shadowBlur=5;
          c.beginPath();c.moveTo(0,-13);
          for(const [x,y] of [[14,2],[6,2],[6,13],[-6,13],[-6,2],[-14,2]])c.lineTo(x,y);
          c.closePath();c.fill();c.restore()
       }
-      if(p.sleep)for(const i of [0,1]){
+      if(p.sleep&&!dancePose)for(const i of [0,1]){
          const t=prefs.reducedMotion?0:p.time;
          c.save();c.translate(283+12*i,134-16*i+Math.sin(t+i)*3);c.scale(sign(),1);
          c.fillStyle=prefs.streamBackground==='green'?'#e0b56b':'#6d9475';
@@ -266,6 +292,8 @@
     // Don't apply a long sleep interval to a key that just arrived.
     const dt=first?1/60:Math.min(now<interactiveUntil ? .035 : .15,(now-last)/1000);
     first=false;last=now;
+    const dancing=skin&&prefs.dancing&&!prefs.paused&&!swap&&!transition&&!demo;
+    if(dancing)desk.lastAction=now;
     let p=desk.tick(now,dt,prefs,board());
     if(mode!=='desk'){
        const idle=p;
@@ -274,31 +302,48 @@
     }
     const effect=transition&&transfer(transition.from,transition.to,Math.max(0,now-transition.start));
     if(effect)p=effect.p;else transition=null;
+    // Real keystrokes and clicks take priority. Movement alone leaves the dance playing.
+    if(dancing&&mode==='desk'&&(desk.down.size||desk.taps.size||desk.anon||desk.buttons.length||desk.scroll>now))
+       resumeAt=now+260;
+    const wasDancing=!!dancePose;
+    dancePose=null;
+    if(dancing&&(mode!=='desk'||now>=resumeAt)){
+       dancePose=PawDance.pose(danceTime,prefs.reducedMotion);
+       danceTime=(danceTime+dt)%PawDance.duration
+    }
     const d=cv.width/innerWidth;
     c.resetTransform();c.clearRect(0,0,cv.width,cv.height);
     c.setTransform(d,0,0,d,0,0);
     c.translate(230,405);c.scale(sign()*scale(),scale());c.translate(-230,-405);
     c.globalAlpha=prefs.hoverFade&&hover&&!drag?prefs.hoverOpacity/100:1;
-    if(!swap)shadow(229,330,75,6,.23);
+    if(!swap)shadow(229,330,75-(dancePose?.jump||0)*.6,6,.23);
     if(mode==='desk'&&!effect){
        shadow(257,382,140,7,.1);shadow(desk.p.mouse.x-4,desk.p.mouse.y+20,19,4.3,.2)
     }
-    const seated=exchange(now,p);
-    if(seated)rear(c,seated.id,seated.p);
-    if(effect)switchGear(now,effect);else prop(mode,now);
-    if(seated)front(c,seated.id,seated.p);
+    if(dancePose){
+       const size=danceScale();
+       c.save();c.translate(231,330);c.scale(size,size);c.translate(-231,-330);
+       PawDance.draw(c,skin,dancePose);c.restore();
+       prop(mode,now)
+    }else{
+       const seated=exchange(now,p);
+       if(seated)rear(c,seated.id,seated.p);
+       if(effect)switchGear(now,effect);else prop(mode,now);
+       if(seated)front(c,seated.id,seated.p)
+    }
     overlay(p,now);
-    if(now>nextRegions&&(p.active||swap||effect||p.grip>.01||Math.abs(p.head.y)>1)){
+    if(wasDancing!==!!dancePose||now>nextRegions&&(dancePose||p.active||swap||effect||p.grip>.01||Math.abs(p.head.y)>1)){
        nextRegions=now+110;regions()
     }
     if(!beat||now-beat>4500){beat=now;invoke('renderer_heartbeat')}
-    const delay=PawClock.interval(desk,now,fast,prefs.reducedMotion);
+    const delay=PawClock.interval(desk,now,fast||!!dancePose,prefs.reducedMotion);
     rest(delay>0&&desk.p.sleep&&now-desk.lastAction>26200);
     const test=window.__pawTest;
     if(test){
        test.paints=(test.paints||0)+1;
        if(test.wakeAt!==undefined&&test.wakeMs===undefined&&desk.down.size)test.wakeMs=performance.now()-test.wakeAt;
        test.pose={resting,delay,press:[...desk.down.keys()],mode,cat,blocked:frame.systemPrivacy,
+       dancing:!!dancePose,jump:dancePose?.jump||0,paused:prefs.paused,reduced:prefs.reducedMotion,
        scroll:desk.scroll>now,side:desk.buttons.includes('MouseBack'),anon:desk.anon,pad:!!pad.a,audio:!!levels.playing,
        swapping:!!swap,swapTime:swap?.start?now-swap.start:0,moving:!!effect,switchTime:transition?now-transition.start:0}
     }
@@ -347,6 +392,6 @@
       if(a==='keyboard-demo'){demo=true;window.focus();reset();wake()}
    })
  ]);
- await Promise.all([prepareCat(cat),prepare(gearKeys())]);
+ await Promise.all([prepareCat(cat),prepare(gearKeys()),prepareDance()]);
  fit();if(!hidden)clock.start();else rest(true);
 })().catch(e=>{console.error(e);window.__TAURI__.core.invoke('diag_note',{note:'render failed'});if(window.__pawTest)window.__pawTest.fail(e)});

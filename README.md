@@ -18,6 +18,8 @@
 
 ## 动作与互动
 
+右键猫咪或托盘图标，勾选「跳舞」即可循环播放 8 秒舞步，再点一次停止。15 只猫都能跳，换猫和重启后会保留开关。键鼠模式下，打字和点击时先响应按键，停手后自动接着跳。「暂停互动」会暂停舞步，「减少动画」会减小动作幅度并取消跳跃。
+
 从 0.1.5 起，按键气泡跟着猫咪换花色。黑猫有黄绿色的眼睛，三花猫有橘黑相间的耳朵。键盘、鼠标和手柄的按键名称会显示在猫球的肚子上。长键名会撑宽气泡，同时按下的相邻键会自动排开。左右镜像时，文字仍然正向显示。
 
 ![15 只猫与各自的猫球气泡对照](docs/key-bubbles.png)
@@ -66,6 +68,7 @@
 node tools/check-assets.cjs
 node tools/check-motion.cjs
 node tools/check-clock.cjs
+node tools/check-dance.cjs
 cargo test --release --locked
 cargo clippy --all-targets --release --locked -- -D warnings
 cargo build --release --locked

@@ -81,6 +81,33 @@ pub fn run(app: AppHandle) {
                 check(&format!("main-{name}"))?;
             }
             state.test_step.store(0, Ordering::Relaxed);
+            let check_dance = |expected: bool| -> Result<(), String> {
+                let menu = popup(&app).map_err(|e| e.to_string())?;
+                let Some(tauri::menu::MenuItemKind::Check(item)) = menu.get("dance") else {
+                    return Err("Missing native dance toggle".into());
+                };
+                if item.text().map_err(|e| e.to_string())? != "跳舞"
+                    || item.is_checked().map_err(|e| e.to_string())? != expected
+                    || settings::load(&state.path)["dancing"] != expected
+                {
+                    return Err("Dance toggle and stored preference disagree".into());
+                }
+                Ok(())
+            };
+            check_dance(false)?;
+            dispatch(&app, "dance");
+            check("main-dance")?;
+            check_dance(true)?;
+            state.test_step.store(1, Ordering::Relaxed);
+            check("main-dance-key")?;
+            state.test_step.store(5, Ordering::Relaxed);
+            check("main-dance-mouse")?;
+            state.test_step.store(0, Ordering::Relaxed);
+            check("main-dance-resume")?;
+            dispatch(&app, "rest");
+            check("main-dance-pause")?;
+            dispatch(&app, "rest");
+            check("main-dance-hop")?;
             panel(&app, "cats").map_err(|e| e.to_string())?;
             check("settings-panel")?;
             for phase in ["arrive", "swap", "turn", "exit", "sit", "seated"] {
@@ -94,6 +121,17 @@ pub fn run(app: AppHandle) {
             if menu.get("restart").is_none() {
                 return Err("Missing native menu".into());
             }
+            check_dance(true)?;
+            apply(&app, json!({"handoverAnimation":false}))?;
+            for breed in settings::BREEDS {
+                dispatch(&app, &format!("swap-{breed}"));
+                check(&format!("main-dance-{breed}"))?;
+            }
+            dispatch(&app, "dance");
+            check("main-stopped")?;
+            check_dance(false)?;
+            apply(&app, json!({"breed":"wangcai"}))?;
+            apply(&app, json!({"handoverAnimation":true}))?;
             dispatch(&app, "game");
             let mut pad = gamepad::frame(None);
             pad["connected"] = json!(true);
@@ -106,6 +144,20 @@ pub fn run(app: AppHandle) {
             dispatch(&app, "dj");
             app.emit_to("main","dj-audio",json!({"status":"running","energy":0.64,"playing":true,"bass":0.7,"mid":0.55,"high":0.4,"beat":true})).map_err(|e|e.to_string())?;
             check("main-dj")?;
+            dispatch(&app, "dance");
+            check("main-dance-dj")?;
+            dispatch(&app, "game");
+            check("main-dance-game")?;
+            apply(
+                &app,
+                json!({"scale":1.4,"mirrorMode":true,"reducedMotion":true}),
+            )?;
+            check("main-dance-reduced")?;
+            dispatch(&app, "dance");
+            apply(
+                &app,
+                json!({"scale":1,"mirrorMode":false,"reducedMotion":false}),
+            )?;
             dispatch(&app, "desk");
             dispatch(&app, "hide");
             thread::sleep(Duration::from_millis(300));

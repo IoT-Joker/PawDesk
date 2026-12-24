@@ -31,6 +31,8 @@ try {
     if ($LASTEXITCODE) { throw 'Motion check failed' }
     node tools/check-clock.cjs
     if ($LASTEXITCODE) { throw 'Animation clock check failed' }
+    node tools/check-dance.cjs
+    if ($LASTEXITCODE) { throw 'Dance check failed' }
     cargo test --locked --release
     if ($LASTEXITCODE) { throw 'Unit tests failed' }
     cargo clippy --locked --all-targets --release -- -D warnings

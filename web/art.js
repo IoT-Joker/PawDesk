@@ -65,11 +65,11 @@
     if(!img.width)return false;
     c.drawImage(img,...images[key].rect);return true
   }
-  function face(c,id,pose='face',dx=0,dy=0,ears=null,closed=0){
+  function face(c,id,pose='face',dx=0,dy=0,ears=null,closed=0,expression=null){
     const key=id+'-'+pose;
-    const im=loaded.get(key)?.image;
+    const im=expression||loaded.get(key)?.image;
     if(!im?.width)return;
-    if(!ears)sprite(c,key);
+    if(!ears)c.drawImage(im,...images[key].rect);
     else{
       const [x,y,w,h]=images[key].rect;
       const extent=94-y,split=im.height*extent/h;
@@ -182,5 +182,5 @@
     face(c,id,pose,p.gaze.x,p.gaze.y,p.ears,p.closed);
     c.restore()
   }
-  window.PawArt={cats,prepare,prepareCat,trim,sprite,face,portrait,rear,front};
+  window.PawArt={cats,prepare,prepareCat,trim,sprite,face,portrait,rear,front,torso};
 })();

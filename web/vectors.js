@@ -104,8 +104,8 @@
     for (const id of ids) paint(c, book.ops[id]);
     c.restore();
   }
-  async function layer(name, bounds) {
-    const book = await load(bounds.src.startsWith('gear/') ? 'gear' : 'cats');
+  async function layer(name, bounds, source) {
+    const book = source || await load(bounds.src.startsWith('gear/') ? 'gear' : 'cats');
     const [x, y, w, h] = bounds.rect;
     const canvas = document.createElement('canvas');
     // Cache at the same resolution as the earlier still layers for the
@@ -143,5 +143,5 @@
       c.restore();
     };
   }
-  window.PawVectors = {layer, pair, load, render, release};
+  window.PawVectors = {layer, pair, load, render, release, color};
 })();

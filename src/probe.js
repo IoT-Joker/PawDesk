@@ -50,15 +50,26 @@
    await shot('protected',p=>p.blocked&&!p.press.length);
    await shot('mouse',p=>p.side&&p.scroll,145);
    await shot('anonymous',p=>p.anon);
-   await shot('arrive',p=>p.swapTime>1050,0);
+   await shot('dance',p=>p.dancing&&p.cat==='black'&&!p.resting&&p.delay===0,25);
+   await shot('dance-key',p=>!p.dancing&&p.press.join()==='43');
+   await shot('dance-mouse',p=>!p.dancing&&p.side&&p.scroll,50);
+   await shot('dance-resume',p=>p.dancing&&!p.press.length,30);
+   await shot('dance-pause',p=>p.paused&&!p.dancing);
+   await shot('dance-hop',p=>p.dancing&&p.jump>22,0);
+   await shot('arrive',p=>!p.dancing&&p.swapTime>1050,0);
    await shot('swap',p=>p.swapTime>3150,0);
    await shot('turn',p=>p.swapTime>5740,0);
    await shot('exit',p=>p.swapTime>6420,0);
    await shot('sit',p=>p.swapTime>8970,0);
-   await shot('seated',p=>!p.swapping&&p.cat==='wangcai',40);
+   await shot('seated',p=>!p.swapping&&p.dancing&&p.cat==='wangcai',40);
+   for(const {id} of PawArt.cats)await shot('dance-'+id,p=>p.dancing&&p.cat===id,100);
+   await shot('stopped',p=>!p.dancing&&!p.paused&&!p.swapping&&p.cat===PawArt.cats.at(-1).id);
    await shot('swipe',p=>p.mode==='game'&&p.switchTime>375,0);
    await shot('carry',p=>p.mode==='game'&&p.switchTime>1310,0);
    await shot('game',p=>p.mode==='game'&&p.pad&&!p.moving);
    await shot('dj',p=>p.mode==='dj'&&p.audio&&!p.moving);
+   await shot('dance-dj',p=>p.dancing&&p.mode==='dj');
+   await shot('dance-game',p=>p.dancing&&p.mode==='game'&&!p.moving);
+   await shot('dance-reduced',p=>p.dancing&&p.reduced&&p.jump===0);
  })().catch(fail)})
 })();
