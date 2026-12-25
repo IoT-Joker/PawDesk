@@ -2,9 +2,21 @@
 <html lang="zh-CN">
 <head>
  <meta charset="utf-8"><title>PawDesk</title>
- <style>*{margin:0}body{overflow:hidden;background:transparent;user-select:none}canvas{display:block;width:100vw;height:100vh;touch-action:none}</style>
+ <style>*{margin:0}body{overflow:hidden;background:transparent;user-select:none}canvas{display:block;width:100vw;height:100vh;touch-action:none}
+ #upgrade{position:fixed;z-index:1;box-sizing:border-box;width:186px;padding:9px 10px 10px;color:#302951;font:600 13px/18px "Microsoft YaHei UI",sans-serif;background:#fffdf9;border:1px solid #d4cbef;border-radius:16px;box-shadow:0 3px 8px #30295124;text-align:center}
+ #upgrade:after{content:"";position:absolute;width:10px;height:10px;bottom:-6px;left:86px;transform:rotate(45deg);background:#fffdf9;border:solid #d4cbef;border-width:0 1px 1px 0}
+ #upgrade.side:after{left:-6px;top:38px;transform:rotate(135deg)}
+ #upgrade small{display:block;color:#706589;font:normal 11px/17px "Microsoft YaHei UI",sans-serif}
+ #upgrade div{display:flex;gap:6px;margin-top:5px}
+ #upgrade button{flex:1;font:inherit;cursor:pointer;border:0;border-radius:9px;padding:4px;background:#ede9fb;color:#57458b}
+ #upgrade button:first-child{color:white;background:#6652c6}
+ #upgrade button:hover{filter:brightness(.92)}
+ </style>
  <script defer src="layers.js"></script><script defer src="vectors.js"></script><script defer src="art.js"></script><script defer src="tracks.js"></script><script defer src="motion.js"></script><script defer src="clock.js"></script>
  <script defer src="bubbles.js"></script><script defer src="dance.js"></script><script defer src="pet.js"></script>
 </head>
-<body><canvas id="pet" aria-label="PawDesk 猫爪桌面"></canvas></body>
+<body><canvas id="pet" aria-label="PawDesk 猫爪桌面"></canvas>
+<aside id="upgrade" role="group" aria-live="polite" aria-label="桌宠更新" hidden>
+ <span></span><small></small><div><button type="button" title="立即重启桌宠并安装">是</button><button type="button" title="收起提示，稍后更新">否</button></div>
+</aside></body>
 </html>

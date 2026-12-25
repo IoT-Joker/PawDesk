@@ -7,9 +7,9 @@
  const W=760,H=624,cream='#fff8df',gold='#ffda88',ink='#46302b',deep='#103c40';
  const feltPath='M145 302Q157 269 196 269H564Q603 269 615 302L745 538Q772 600 709 601H51Q-12 600 15 538Z';
  const inset='M159 308Q169 283 199 283H561Q591 283 601 308L730 543Q749 586 705 586H55Q11 586 30 543Z';
- function layout(p){
-   const s=Math.min(.723,Math.max(.665,p.scale*.73));
-   const x=(564-W*s)/2,y=476-H*s,pet=Math.min(1.125,p.scale*.84/s);
+ function layout(p,width=564*Math.max(1,p.scale),height=480*Math.max(1,p.scale)){
+   const s=.723*Math.min(p.scale,(width-8)/(W*.723),(height-4)/(H*.723));
+   const x=(width-W*s)/2,y=height-4-H*s,pet=1.125;
    const rect=(kind,x0,y0,w,h)=>({kind,x:x+x0*s,y:y+y0*s,width:w*s,height:h*s});
    const regions=[rect('ellipse',380-68*pet,272-232*pet,136*pet,136*pet),
      rect('control',380-70*pet,272-147*pet,140*pet,148*pet),
@@ -49,7 +49,7 @@
    const {text,box,path,oval,paint,stamp,grad,fish,star}=tools(c);
    const base=felt(),pattern=back(),teal=back('#367f86'),targets=new Map(),surface=new Path2D(feltPath);
    let geo,hover='',pressed='',last=null;
-   const resize=p=>{geo=layout(p);model.reduced=p.reducedMotion;last=null};
+   const resize=p=>{geo=layout(p,innerWidth,innerHeight);model.reduced=p.reducedMotion;last=null};
    resize(prefs);
    function target(key,x,y,w,h,enabled=true){
      targets.set(key,{x,y,w,h,enabled});return hover===key&&enabled

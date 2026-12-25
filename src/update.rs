@@ -256,9 +256,19 @@ impl Updates {
     pub fn cancel(&self) {
         self.stop.store(true, Ordering::Release)
     }
-    fn set(&self, app: &AppHandle, data: Value) {
+    fn dismiss(&self, version: &str) -> Result<Value, String> {
+        let mut status = self.status.lock().unwrap();
+        if status["state"] != "ready" || status["version"] != version {
+            return Err("更新状态已改变".into());
+        }
+        // The choice only affects the question, never the idle timer or the package.
+        status["dismissed"] = json!(true);
+        Ok(status.clone())
+    }
+    pub(super) fn set(&self, app: &AppHandle, data: Value) {
         self.arm_idle(&data);
         *self.status.lock().unwrap() = data.clone();
+        let _ = app.emit_to("main", "update-status", &data);
         let _ = app.emit_to("settings", "update-status", data);
     }
 }
@@ -571,11 +581,32 @@ pub fn update_status(state: State<Local>) -> Value {
     json!({"current":CURRENT,"update":status,"nas":nas::enabled(),"gitee":gitee().is_some()})
 }
 #[tauri::command]
-pub fn restart_for_update(app: AppHandle, window: WebviewWindow) -> Result<(), String> {
+pub fn dismiss_update(
+    app: AppHandle,
+    window: WebviewWindow,
+    version: String,
+) -> Result<(), String> {
+    if window.label() != "main" {
+        return Err("无效窗口".into());
+    }
+    let status = app.state::<Local>().updates.dismiss(&version)?;
+    let _ = app.emit_to("main", "update-status", status);
+    Ok(())
+}
+#[tauri::command]
+pub fn restart_for_update(
+    app: AppHandle,
+    window: WebviewWindow,
+    version: Option<String>,
+) -> Result<(), String> {
     let state = app.state::<Local>();
-    if window.label() != "settings"
+    let status = state.updates.status.lock().unwrap().clone();
+    if !(window.label() == "settings"
+        || (window.label() == "main"
+            && version.is_some()
+            && version.as_deref() == status["version"].as_str()))
         || state.smoke
-        || state.updates.status.lock().unwrap()["state"] != "ready"
+        || status["state"] != "ready"
         || state.updates.busy.swap(true, Ordering::AcqRel)
     {
         return Err("更新还未准备好".into());
@@ -625,7 +656,9 @@ pub fn schedule(app: AppHandle) {
         if let Ok((r, _)) = pending(&dir) {
             let mut status = ready_status(&r);
             // A package left after a failed automatic startup must not cause a restart loop.
-            if st.prefs()["autoUpdate"] == true {
+            if st.prefs()["autoUpdate"] == true
+                && st.updates.status.lock().unwrap()["state"] != "ready"
+            {
                 status["manualOnly"] = json!(true);
             }
             st.updates.set(&app, status);
@@ -683,7 +716,13 @@ impl Updates {
         }
         if automatic && !manual && !idle {
             let state = match prepare(&dir, true, &|| Ok(()), |_| {}) {
-                Ok(_) => json!({"state":"current","version":CURRENT}),
+                // A fresh download gets a choice on the pet. An explicit restart
+                // with an already prepared package still installs it immediately.
+                Ok(Some(release)) => {
+                    *self.status.lock().unwrap() = ready_status(&release);
+                    return false;
+                }
+                Ok(None) => json!({"state":"current","version":CURRENT}),
                 Err(e) => json!({"state":"error","message":e}),
             };
             *self.status.lock().unwrap() = state;
@@ -771,6 +810,21 @@ fn apply_pending(base: &Path, guard: &fs::File, idle: bool) -> bool {
 mod tests {
     use super::*;
     use ed25519_dalek::{Signer, SigningKey};
+    #[test]
+    fn dismiss_only_hides_the_matching_prompt_and_keeps_idle_install_armed() {
+        let u = Updates::default();
+        let ready = json!({"state":"ready","version":"1.2.3"});
+        u.arm_idle(&ready);
+        *u.status.lock().unwrap() = ready;
+        assert!(u.dismiss("1.2.2").is_err());
+        assert_eq!(u.dismiss("1.2.3").unwrap()["dismissed"], true);
+        assert!(!u
+            .begin_idle_restart(|| Some(Duration::from_millis(299999)), || Ok(()))
+            .unwrap());
+        assert!(u
+            .begin_idle_restart(|| Some(Duration::from_secs(300)), || Ok(()))
+            .unwrap());
+    }
     #[test]
     fn idle_restart_needs_a_ready_package_and_five_minutes_of_inactivity() {
         let updates = Updates::default();

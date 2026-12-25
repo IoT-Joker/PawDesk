@@ -214,12 +214,12 @@ pub struct Placement {
     saved: Option<(i32, i32)>,
 }
 impl Placement {
-    pub fn observe(&mut self, w: &WebviewWindow, root: &Path) {
+    pub fn observe(&mut self, w: &WebviewWindow, root: &Path, offset: (i32, i32)) {
         if !w.is_visible().unwrap_or(false) || w.is_minimized().unwrap_or(true) {
             return;
         }
         if let Ok(p) = w.outer_position() {
-            let xy = (p.x, p.y);
+            let xy = (p.x - offset.0, p.y - offset.1);
             if self.pending == Some(xy)
                 && self.saved != Some(xy)
                 && fs::write(root.join("position.json"), json!(xy).to_string()).is_ok()

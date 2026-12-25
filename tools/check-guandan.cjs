@@ -1,6 +1,22 @@
 'use strict';
 const assert=require('node:assert/strict');
 require('../web/guandan.js');
+globalThis.PawCards={};
+require('../web/guandan-art.js');
+const base=PawGuanView.layout({scale:1});
+for(let i=40;i<=140;i++){
+ const scale=i/100,a=PawGuanView.layout({scale});
+ const factor=Math.max(1,scale);
+ assert(a.x>=0&&a.y>=0&&a.x+a.width<=564*factor&&a.y+a.height<=480*factor);
+ assert(Math.abs(a.width/base.width-scale)<1e-6);
+ assert(Math.abs(a.pet*a.s/(base.pet*base.s)-scale)<1e-6);
+ a.regions.forEach((r,n)=>{
+   assert(Math.abs(r.width/base.regions[n].width-scale)<1e-6);
+   const p=a.local(r.x+r.width/2,r.y+r.height/2);
+   const b=base.regions[n],q=base.local(b.x+b.width/2,b.y+b.height/2);
+   assert(Math.hypot(p.x-q.x,p.y-q.y)<1e-6)
+ })
+}
 const {Round,Table,choices,classify,beats,rank,wild}=globalThis.PawGuan;
 const C=(r,s=0,k=0)=>(r===14?0:r-1)+13*s+54*k;
 const pack=(r,n)=>Array.from({length:n},(_,i)=>C(r,i%4,i>>2));

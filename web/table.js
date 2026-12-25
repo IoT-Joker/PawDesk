@@ -2,10 +2,12 @@
 // All card positions are unmirrored. The pet keeps its own transform and rig.
 (()=>{
  const W=408,H=150;
- function layout(zoom,mirror){
-   const pet=zoom*.84,s=Math.min(1.08,Math.max(.76,zoom)),width=W*s,height=H*s;
-   const x=230+(mirror?-pet:pet)-width/2,y=Math.min(405-105*pet,474-height);
-   return {x,y,width,height,s,kind:'table',local(cx,cy){
+ function layout(zoom,mirror,w=564*Math.max(1,zoom),h=480*Math.max(1,zoom)){
+   const s=Math.min(zoom,w/564,h/480);
+   const pet=s*.84,width=W*s,height=H*s;
+   const dx=230*(Math.max(1,s)-1),dy=405*(Math.max(1,s)-1);
+   const x=230+dx+(mirror?-pet:pet)-width/2,y=405+dy-105*pet;
+   return {x,y,width,height,s,dx,dy,kind:'table',local(cx,cy){
      const u=(cx-x)/s,v=(cy-y)/s;
      const inset=16*(1-v/H);
      if(v<0||v>H||u<inset||u>W-inset)return null;

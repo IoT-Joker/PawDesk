@@ -60,9 +60,11 @@ console.log('135 games, valid moves, no double plays, private opponent hand');
 const {layout,Table}=PawTable;
 for(let i=4;i<=14;i++)for(const mirror of [true,false]){
  const a=layout(i/10,mirror);
- assert(a.x>=0&&a.x+a.width<=564&&a.y+a.height<=480);
- assert(Math.abs(a.x+a.width/2-(230+(mirror?-1:1)*i/10*.84))<.01);
- assert(a.y>405-222*.84*i/10,'table does not cover the face');
+ const factor=Math.max(1,i/10);
+ assert(Math.abs(a.s-i/10)<1e-6);
+ assert(a.x>=0&&a.x+a.width<=564*factor&&a.y+a.height<=480*factor);
+ assert(Math.abs(a.x+a.width/2-(230*factor+(mirror?-1:1)*i/10*.84))<.01);
+ assert(a.y>405*factor-222*.84*i/10,'table does not cover the face');
  assert(!a.local(1,2));assert(!a.local(a.x+1,a.y+1));
  const {x,y}=a.local(a.x+a.width/2,a.y+a.height/2);
  assert(Math.abs(x-204)<.01&&Math.abs(y-75)<.01)

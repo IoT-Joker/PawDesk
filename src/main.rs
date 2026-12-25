@@ -44,6 +44,7 @@ struct Local {
     updates: update::Updates,
     prefs: Mutex<Arc<Value>>,
     regions: Mutex<Value>,
+    table_offset: Mutex<(i32, i32)>,
     hidden: AtomicBool,
     covered: AtomicBool,
     running: AtomicBool,
@@ -232,6 +233,47 @@ fn reset_window_bounds(window: WebviewWindow, width: u32, height: u32) -> Result
         .map_err(|e| e.to_string())?;
     Ok("".into())
 }
+// Grow the transparent stage around the table, keeping the normal pet's
+// position separate from temporary movement at the edges of the work area.
+#[tauri::command]
+fn set_table_scale(window: WebviewWindow, state: State<Local>, scale: f64) -> Result<(), String> {
+    if window.label() != "main" || !(1.0..=1.4).contains(&scale) {
+        return Err("无效的牌桌比例".into());
+    }
+    let monitor = window
+        .current_monitor()
+        .map_err(|e| e.to_string())?
+        .ok_or("找不到屏幕")?;
+    let area = monitor.work_area();
+    let dpi = monitor.scale_factor();
+    let base = ((564. * dpi).ceil() as i32, (480. * dpi).ceil() as i32);
+    let w = (564. * dpi * scale).ceil() as i32;
+    let h = (480. * dpi * scale).ceil() as i32;
+    let w = w.min(base.0.max(area.size.width as i32));
+    let h = h.min(base.1.max(area.size.height as i32));
+    let p = window.outer_position().map_err(|e| e.to_string())?;
+    let mut offset = state.table_offset.lock().unwrap();
+    let (x, y) = (p.x - offset.0, p.y - offset.1);
+    let fit = |v: i32, start: i32, span: u32, size: i32| {
+        v.clamp(start, start + (span as i32 - size).max(0))
+    };
+    let (left, top) = if scale == 1. {
+        (x, y)
+    } else {
+        (
+            fit(x - (w - base.0) / 2, area.position.x, area.size.width, w),
+            fit(y - (h - base.1), area.position.y, area.size.height, h),
+        )
+    };
+    window
+        .set_size(PhysicalSize::new(w as u32, h as u32))
+        .map_err(|e| e.to_string())?;
+    window
+        .set_position(PhysicalPosition::new(left, top))
+        .map_err(|e| e.to_string())?;
+    *offset = (left - x, top - y);
+    Ok(())
+}
 fn place(window: &WebviewWindow) -> tauri::Result<()> {
     if let Some(m) = window.primary_monitor()? {
         let area = m.work_area();
@@ -251,6 +293,8 @@ fn place(window: &WebviewWindow) -> tauri::Result<()> {
 fn reset_position(app: AppHandle) -> Result<(), String> {
     if let Some(w) = app.get_webview_window("main") {
         place(&w).map_err(|e| e.to_string())?;
+        *app.state::<Local>().table_offset.lock().unwrap() = (0, 0);
+        let _ = app.emit_to("main", "pet-dpi-changed", 1.0);
     }
     set_pet_hidden(app, false);
     Ok(())
@@ -413,7 +457,8 @@ fn background(app: AppHandle, w: WebviewWindow) {
             }
             if !st.smoke {
                 desktop::consume_activation(&app, &st.root);
-                placement.observe(&w, &st.root);
+                let offset = *st.table_offset.lock().unwrap();
+                placement.observe(&w, &st.root, offset);
                 st.health.check(&w, &st.root, st.invisible());
                 update::restart_if_idle(&app, &st);
             }
@@ -617,6 +662,7 @@ fn run(
         health: desktop::Health::default(),
         updates,
         regions: Mutex::new(Value::Null),
+        table_offset: Mutex::default(),
         hidden: AtomicBool::new(false),
         covered: AtomicBool::new(false),
         running: AtomicBool::new(true),
@@ -639,6 +685,8 @@ fn run(
             set_pet_hidden,
             reset_position,
             reset_window_bounds,
+            set_table_scale,
+            update::dismiss_update,
             begin_drag,
             show_pet_menu,
             quick::quick_ready,

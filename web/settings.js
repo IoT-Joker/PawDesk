@@ -146,7 +146,7 @@
  const progress=create('progress',{max:100,value:0});
  const currentLabel=create('h3',{}),message=create('p',{});
  pages.update.append(create('div',{id:'updateBox'},create('img',{src:'badge.svg',alt:''}),create('div',{className:'space'},currentLabel,message,progress,updateActions)),
-    title('更新方式'),toggle('autoUpdate','自动更新','启动时检查更新，运行中每 30 分钟检查一次。发现新版会自动下载，校验通过且键鼠连续空闲满 5 分钟后，桌宠会自动重启更新。'),
+    title('更新方式'),toggle('autoUpdate','自动更新','启动时检查更新，运行中每 30 分钟检查一次。新版下载校验后，可在猫咪头顶选择立即更新。点「否」仅收起提示，键鼠连续空闲满 5 分钟仍会自动更新。'),
     title('关于 PawDesk'),create('p',{},'猫爪桌面 · Windows x64 · 猫咪与音效素材来自 Chingyim 的 Clack Clack'),create('p',{id:'updateSources'},'优先从 GitHub 检查更新。清单使用 Ed25519 验签，程序文件核对大小与 SHA-256。'),
     group(btn('查看 GitHub 仓库',()=>invoke('open_link'))),
     tip('更新不会安装系统服务，也不会上传按键、声音或你的偏好。若网络不可用，现有版本可继续运行。'));

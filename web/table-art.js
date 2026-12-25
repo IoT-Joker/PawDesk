@@ -24,7 +24,7 @@
    const base=felt(),pattern=back();
    const targets=new Map();
    let geo,zoom,hover='',pressed='',last=null;
-   const resize=p=>{zoom=p.scale;geo=layout(zoom,p.mirrorMode);model.reduced=p.reducedMotion;last=null};
+   const resize=p=>{zoom=p.scale;geo=layout(zoom,p.mirrorMode,innerWidth,innerHeight);zoom=geo.s;model.reduced=p.reducedMotion;last=null};
    resize(prefs);
    function target(key,x,y,w,h,enabled=true){
      targets.set(key,{x,y,w,h,enabled});
@@ -64,7 +64,7 @@
      const n=g.left;
      const span=Math.min(55,Math.max(0,n-1)*6);
      const tilt=Math.min(.47,Math.max(0,n-1)*.065);
-     const bob=Math.min(0,106+(geo.y-405)/(.84*zoom))+(reduced?0:1.5*Math.sin(time*.0028));
+     const bob=Math.min(0,106+(geo.y-geo.dy-405)/(.84*zoom))+(reduced?0:1.5*Math.sin(time*.0028));
      const moving=!g.turn&&g.desk?progress:0;
      const reach=reduced?0:Math.sin(moving*Math.PI);
      const p={...pose,pitch:g.turn?.19:0,ready:0,grip:0,gaze:{x:0,y:2},

@@ -72,6 +72,21 @@ pub fn run(app: AppHandle) {
             {
                 return Err("Tray or hit regions missing".into());
             }
+            state
+                .updates
+                .set(&app, json!({"state":"ready","version":"9.9.9"}));
+            check("main-prompt")?;
+            if !state
+                .regions()
+                .as_array()
+                .is_some_and(|r| r.iter().any(|a| a["kind"] == "update"))
+            {
+                return Err("Missing prompt hit region".into());
+            }
+            app.emit_to("main", "probe-dismiss", ())
+                .map_err(|e| e.to_string())?;
+            check("main-dismissed")?;
+            state.updates.set(&app, json!({"state":"current"}));
             check("main-sleep")?;
             for (i, name) in ["a", "l", "pair", "protected", "mouse", "anonymous"]
                 .iter()
@@ -191,6 +206,15 @@ pub fn run(app: AppHandle) {
             quick::open(&app, None)?;
             check("quick-guandan")?;
             check("main-guandan")?;
+            for (zoom, phase) in [
+                (0.4, "main-small-measured"),
+                (1.4, "main-large-measured"),
+                (1.0, "main-normal-measured"),
+            ] {
+                app.emit_to("main", "quick-scale", zoom)
+                    .map_err(|e| e.to_string())?;
+                check(phase)?;
+            }
             check("main-guard-left")?;
             check("main-guard-partner")?;
             check("main-guard-right")?;

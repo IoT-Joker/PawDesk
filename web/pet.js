@@ -78,10 +78,11 @@
     invoke('set_idle_memory',{resting:value}).catch(()=>{})
  }
  const blocked=()=>hidden||prefs.paused||prefs.privacyMode||frame.systemPrivacy||frame.privacy||frame.paused;
- const scale=()=>prefs.scale*.84,sign=()=>prefs.mirrorMode?-1:1;
+ const scale=()=>table?.kind==='race'?table.area.s*.84:prefs.scale*.84,sign=()=>prefs.mirrorMode?-1:1;
  // Leave room above the ears at the largest desktop zoom.
  const danceScale=()=>Math.min(1,(400/scale()-75)/315);
- const px=x=>230+sign()*(x-230)*scale(),py=y=>405+(y-405)*scale();
+ const dx=()=>table?.area.dx||0,dy=()=>table?.area.dy||0;
+ const px=x=>230+dx()+sign()*(x-230)*scale(),py=y=>405+dy()+(y-405)*scale();
  function board(){
     const lang=prefs.keyboardLayout==='auto'?frame.inputLayout:prefs.keyboardLayout;
     let id='board-'+lang+(prefs.showNumpad?'-pad':'');
@@ -93,9 +94,46 @@
  const gear=()=>prefs.workMode==='desk'?board().name:prefs.workMode==='dj'?'dj':'pad-'+prefs.gamepadStyle;
  const mouseKeys=Object.keys(images).filter(id=>id.startsWith('mouse-'));
  const gearKeys=()=>prefs.workMode==='desk'?[gear(),...mouseKeys]:prefs.workMode==='dj'?['dj','dj-lit']:[gear()];
+ const bubble=document.getElementById('upgrade'),[yes,no]=bubble.querySelectorAll('button');
+ let update=null,answering=false,updateEvents=0;
+ function placeBubble(){
+    if(bubble.hidden)return [];
+    const group=table?.kind==='guandan'?table.area:null;
+    const cx=group?group.x+group.width/2:px(231);
+    const top=group?group.y+(272-232*group.pet)*group.s:py(65)-(dancePose?38:0);
+    const side=top<bubble.offsetHeight+18;
+    bubble.classList.toggle('side',side);
+    const x=side?cx+Math.min(98,80*(group?group.pet*group.s:scale())+12):cx-93;
+    bubble.style.left=clamp(x,7,innerWidth-193)+'px';
+    bubble.style.top=Math.max(7,side?top:top-bubble.offsetHeight-11)+'px';
+    const {x:left,y,width,height}=bubble.getBoundingClientRect();
+    return [{kind:'update',x:left,y,width,height}]
+ }
+ function showUpdate(status){
+    update=status;
+    bubble.hidden=status?.state!=='ready'||!!status.dismissed||!status.version;
+    if(!bubble.hidden){
+       bubble.querySelector('span').textContent='立即更新到 v'+status.version+' 吗？';
+       bubble.querySelector('small').textContent=prefs.autoUpdate&&!status.manualOnly?'选否后，空闲 5 分钟仍会更新':'选否可稍后在设置中更新'
+    }
+    regions()
+ }
+ async function answer(install){
+    if(answering||bubble.hidden)return;
+    answering=true;
+    const version=update.version;
+    try{
+       await invoke(install?'restart_for_update':'dismiss_update',{version});
+       if(update?.version===version){bubble.hidden=true;regions()}
+    }catch{
+       bubble.querySelector('small').textContent='操作失败，请在设置中重试'
+    }finally{answering=false}
+ }
+ yes.onclick=()=>answer(true);no.onclick=()=>answer(false);
+ bubble.oncontextmenu=e=>e.preventDefault();
  function regions(){
     if(table?.area.regions){
-       invoke('set_hit_regions',{regions:table.area.regions});return
+       invoke('set_hit_regions',{regions:[...table.area.regions,...placeBubble()]});return
     }
     const s=scale();
     const area=(kind,x,y,w,h)=>({kind,x:px(sign()<0?x+w:x),y:py(y),width:s*w,height:s*h});
@@ -115,9 +153,24 @@
     if(dancePose)for(const h of dancePose.paws)list.push(body('ellipse',h.x-18,h.y-18,36,36));
     if(!table&&prefs.workMode==='desk')list.push(area('ellipse',x-21,y-15,42,42));
     if(swap)list.push(area('control',19,90,425,235));
-    invoke('set_hit_regions',{regions:list})
+    invoke('set_hit_regions',{regions:[...list,...placeBubble()]})
+ }
+ let stageScale=1,adjusting=false;
+ async function resizeStage(){
+    if(adjusting)return;
+    adjusting=true;
+    try{
+       for(;;){
+          const desired=table?Math.max(1,prefs.scale):1;
+          if(desired===stageScale)break;
+          await invoke('set_table_scale',{scale:desired});
+          stageScale=desired
+       }
+    }catch(e){window.__pawTest?.fail(e)}
+    finally{adjusting=false}
  }
  function fit(){
+    resizeStage();
     const d=window.devicePixelRatio||1;
     cv.width=Math.round(innerWidth*d);cv.height=Math.round(innerHeight*d);
     table?.resize(prefs);
@@ -166,7 +219,9 @@
     if(!animate||!p.handoverAnimation)swap=null;
     if(!p.handoverSound||!swap||cat!==p.breed)sounds.get('handover')?.pause();
     for(const key of ['keyboard','mouse'])if(!p[key+'Sound'])sounds.get(prefs[key+'Tone'])?.pause();
+    const changedUpdate=prefs.autoUpdate!==p.autoUpdate;
     prefs=p;
+    if(changedUpdate&&update)showUpdate(update);
     let coatReady;
     if(cat!==p.breed){
        const old=cat;cat=p.breed;
@@ -367,7 +422,7 @@
     const d=cv.width/innerWidth;
     c.resetTransform();c.clearRect(0,0,cv.width,cv.height);
     c.setTransform(d,0,0,d,0,0);
-    c.translate(230,405);c.scale(sign()*scale(),scale());c.translate(-230,-405);
+    c.translate(230+dx(),405+dy());c.scale(sign()*scale(),scale());c.translate(-230,-405);
     c.globalAlpha=!table&&prefs.hoverFade&&hover&&!drag?prefs.hoverOpacity/100:1;
     if(!table&&!swap)shadow(229,330,75-(dancePose?.jump||0)*.6,6,.23);
     if(!table&&mode==='desk'&&!effect){
@@ -453,15 +508,16 @@
  window.addEventListener('blur',()=>{drag=null;cancelTablePointer();endDemo()});
  window.addEventListener('resize',fit);
  await Promise.all([
+   listen('update-status',e=>{updateEvents++;showUpdate(e.payload)}),
    listen('pet-input',e=>input(e.payload)),
    listen('gamepad-frame',e=>{if(!table&&!prefs.paused){pad=e.payload;wake()}}),
    listen('dj-audio',e=>{if(!table&&!prefs.paused){levels=e.payload;if(levels.playing)wake();if(levels.beat&&levels.playing)music.beat(levels)}}),
    listen('pet-settings',e=>choose(e.payload)),
    listen('quick-scale',({payload:s})=>{
       if(!(s>=.4&&s<=1.4)||prefs.scale===s)return;
-      prefs={...prefs,scale:s};table?.resize(prefs);regions();wake()
+      prefs={...prefs,scale:s};resizeStage();table?.resize(prefs);regions();wake()
    }),
-   listen('pet-dpi-changed',fit),
+   listen('pet-dpi-changed',()=>{if(table&&prefs.scale>1)stageScale=0;fit()}),
    listen('pet-action',({payload:a})=>{
       if(a==='race'||a==='guandan'){startTable(a);return}
       if(a==='end-table'||a==='keyboard-demo')closeTable();
@@ -474,6 +530,7 @@
       if(a==='keyboard-demo'){demo=true;window.focus();reset();wake()}
    })
  ]);
+ invoke('update_status').then(({update})=>{if(!updateEvents&&update)showUpdate(update)});
  await Promise.all([prepareCat(cat),prepare(gearKeys()),prepareDance()]);
  fit();if(!hidden)clock.start();else rest(true);
 })().catch(e=>{console.error(e);window.__TAURI__.core.invoke('diag_note',{note:'render failed'});if(window.__pawTest)window.__pawTest.fail(e)});

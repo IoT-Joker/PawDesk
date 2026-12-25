@@ -62,7 +62,7 @@ pub fn hits(regions: &Value, x: f64, y: f64, through: bool) -> bool {
         // A table opened from the tray stays clickable even when the user
         // normally lets clicks pass through the pet. Never change that setting.
         let kind = r["kind"].as_str().unwrap_or_default();
-        if through && !matches!(kind, "table" | "hand" | "felt") {
+        if through && !matches!(kind, "table" | "hand" | "felt" | "update") {
             return false;
         }
         let [Some(rx), Some(ry), Some(w), Some(h)] =
@@ -229,6 +229,12 @@ mod tests {
             assert!(hits(&r, 200., 429., through));
             assert!(!hits(&r, 200., 465., through));
         }
+    }
+    #[test]
+    fn update_prompt_is_interactive_even_with_click_through() {
+        let regions = json!([{"kind":"update","x":10,"y":20,"width":180,"height":76}]);
+        assert!(hits(&regions, 90., 75., true));
+        assert!(!hits(&regions, 90., 100., true));
     }
     #[test]
     fn guandan_fans_receive_clicks_but_the_top_corners_do_not() {

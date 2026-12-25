@@ -94,6 +94,19 @@
        await report(name,{visible,firstSwapMs:test.firstSwapMs,sleepFps:test.sleepFps,wakeMs:test.wakeMs,...test.pose},canvas.toDataURL().split(',')[1])
    };
    await shot('idle',p=>p.mode==='desk');
+   const prompt=document.querySelector('#upgrade');
+   await until(()=>!prompt.hidden&&prompt.textContent.includes('9.9.9'));
+   const bounds=prompt.getBoundingClientRect();
+   if(bounds.left<0||bounds.top<0||bounds.right>innerWidth||bounds.bottom>innerHeight)throw Error('Prompt clipped');
+   let dismiss=false;
+   await window.__TAURI__.event.listen('probe-dismiss',()=>{dismiss=true});
+   await report('prompt',{bounds:bounds.toJSON(),message:prompt.innerText});
+   await until(()=>dismiss);
+   prompt.querySelector('button:last-child').click();
+   await until(()=>prompt.hidden);
+   const status=await window.__TAURI__.core.invoke('update_status');
+   if(!status.update.dismissed||status.update.state!=='ready')throw Error('Lost pending update');
+   await report('dismissed',status.update);
    await wait(25500);
    await until(()=>test.pose.resting);
    const at=performance.now(),frames=test.paints;
@@ -172,6 +185,18 @@
    ({area,targets,model}=test.table);
    if(model.state.left.some(n=>n!==27)||model.state.hand.length!==27)throw Error('Four seats');
    await shot('guandan',()=>model.ready,160);
+   const normal=area.width;
+   for(const [scale,name] of [[.4,'small-table'],[1.4,'large-table'],[1,'normal-table']]){
+     await until(()=>Math.abs(test.table.area.width/normal-scale)<.005&&(scale!==1||innerWidth===frame.width));
+     await shot(name,()=>true,120);
+     area=test.table.area;
+     if(area.x<0||area.y<0||area.x+area.width>innerWidth+.01||area.y+area.height>innerHeight+.01)throw Error('Clipped table');
+     for(const key of ['guard-1','guard-2','guard-3','card-0']){
+       const t=targets.get(key);
+       if(test.table.locate(area.x+area.s*t.x,area.y+area.s*t.y)!==key)throw Error('Scaled target '+key)
+     }
+     await report(name.replace('table','measured'),{width:area.width,height:area.height})
+   }
    const originalHand=model.state.hand.join();
    for(const level of [0,1,2]){
      await tap('level-'+level);
