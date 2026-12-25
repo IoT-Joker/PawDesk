@@ -1,6 +1,12 @@
 @import url("base.css");
-body{background:transparent;padding:10px;width:min(332px,100%);height:100vh;overflow:hidden}
-main{display:flex;flex-direction:column;gap:3px;padding:12px;height:100%;overflow:auto;border:1px solid #ded9ee;background:#fff;border-radius:23px;box-shadow:0 5px 10px #1f183620,0 1px 4px #261b5114}
+body{background:transparent;padding:10px;height:100vh;overflow:hidden}
+main,aside{display:flex;flex-direction:column;gap:3px;overflow:auto;border:1px solid #ded9ee;background:#fff;border-radius:23px;box-shadow:0 5px 10px #1f183620,0 1px 4px #261b5114}
+main{width:min(312px,100%);height:100%;padding:12px}
+aside{position:fixed;right:10px;top:0;width:min(154px,calc(100vw - 20px));max-height:calc(100vh - 20px);padding:8px;border-radius:17px}
+@media(prefers-reduced-motion:no-preference){
+  body:not(.reduce) aside{animation:extend .14s ease-out}
+  @keyframes extend{from{transform:translateX(-8px);opacity:0}to{transform:translateX(0);opacity:1}}
+}
 button{border:0;box-shadow:none;text-align:left;font-weight:500}
 button:focus-visible{outline-offset:-2px}
 header{display:flex;align-items:center;background:linear-gradient(118deg,#edeaff,#dfd9fc);padding:8px 10px 8px 6px;gap:4px;border-radius:15px}
@@ -19,15 +25,27 @@ header{display:flex;align-items:center;background:linear-gradient(118deg,#edeaff
 .option{flex:1;justify-content:flex-start;gap:12px;min-height:38px;padding:6px 12px}
 .option svg{color:#655e82}
 .option[data-action=dance] svg{color:#ca5728}
-.option[data-action=race] svg:first-child{color:#5157bb}
-.option[data-action=race] svg:last-child{width:15px}
+.option[data-open=games] svg:first-child,.option[data-action=race] svg{color:#5b4bc2}
+.option[data-open=games] svg:first-child{stroke-width:2.2}
+.option[data-open=games][aria-expanded=true]{background:var(--soft);color:var(--purple);font-weight:600}
+.option[data-open=games][aria-expanded=true] svg:last-child{color:var(--purple)}
+.option[data-action=guandan] svg{color:#137866}
+aside .option{min-height:40px}
 .option[aria-checked=true] svg{color:var(--purple)}
 .option svg:last-child:not(:first-child),.option .lever{margin-left:auto}
+.option[data-open] svg:last-child{width:16px}
 .option .lever{transform:scale(.84);transform-origin:right}
 .option[data-open=more] svg:first-child{stroke-width:3.5}
-footer{display:flex;border-top:1px solid var(--line);padding-top:10px;margin-top:5px}
-footer .option{font-size:13px;justify-content:center;gap:6px;min-height:35px;padding-inline:6px}
+.size{display:flex;align-items:center;font-weight:500;white-space:nowrap}
+.size input{flex:1;min-width:32px;margin:0;appearance:none;height:28px;background:linear-gradient(90deg,var(--violet) var(--progress),#e1deed var(--progress)) center/100% 6px no-repeat}
+.size input::-webkit-slider-thumb{appearance:none;width:16px;height:16px;border-radius:50%;border:3px solid var(--violet);background:white;box-shadow:0 1px 3px #38305735}
+.size input:focus-visible{border-radius:6px;outline-offset:0}
+.size output{min-width:39px;color:var(--purple);font-size:13px;font-weight:600;font-variant-numeric:tabular-nums;text-align:right}
+footer{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-top:1px solid var(--line);padding-top:9px;margin-top:5px}
+footer .option{font-size:13px;justify-content:center;gap:5px;min-height:35px;padding-inline:2px;white-space:nowrap}
 footer svg{width:17px}
+footer .option:hover svg{color:inherit}
+@media(max-width:292px){footer .option{flex-direction:column;gap:3px}.size{gap:6px}}
 button[data-action=exit]:hover{color:#a1362b;background:#ffede8}
 .back{justify-content:flex-start;font-size:16px;font-weight:700;border-bottom:1px solid var(--line);padding:10px;gap:16px;margin-bottom:6px}
 .grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px;flex:1;margin-block:5px}

@@ -331,7 +331,7 @@ fn dispatch(app: &AppHandle, id: &str) {
         return;
     }
     match id {
-        "race" => {
+        "race" | "guandan" => {
             if st.hidden.load(Ordering::Relaxed) {
                 set_pet_hidden(app.clone(), false);
             }
@@ -642,6 +642,8 @@ fn run(
             begin_drag,
             show_pet_menu,
             quick::quick_ready,
+            quick::quick_games,
+            quick::quick_scale,
             quick::quick_action,
             check_update,
             cancel_update,

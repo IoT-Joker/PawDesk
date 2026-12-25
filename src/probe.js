@@ -22,11 +22,41 @@
      if(!dance||content.scrollHeight>content.clientHeight+1)
         throw Error('Popup dance toggle or layout');
      const checked=dance.getAttribute('aria-checked');
-     const race=dance.nextElementSibling;
-     if(race?.dataset.action!=='race'||race.textContent.trim()!=='跑得快')throw Error('Race menu label or order');
-     if(window.__checkRace){
-       await report('race',{placed:true,label:race.textContent.trim()});race.click();return
+     const games=dance.nextElementSibling,side=q('#games');
+     if(games?.dataset.open!=='games'||games.textContent.trim()!=='游戏'||!side?.hidden)throw Error('Games menu');
+     if([...document.querySelectorAll('footer button')].map(e=>e.dataset.action).join()!=='prefs,restart,hide,exit')
+       throw Error('Popup footer');
+     const slider=q('[data-action="top"] + .size input');
+     if(!slider||slider.min!=='40'||slider.max!=='140')throw Error('Missing size slider');
+     if(window.__checkGuandan){
+       const initial=slider.value;
+       for(const pct of ['71','140',initial]){
+         slider.value=pct;slider.dispatchEvent(new Event('input'));await wait(55);
+         if(q('.size output').textContent!==pct+'%')throw Error('Size label');
+         slider.dispatchEvent(new Event('change'));
+         await until(()=>slider.dataset.saved===pct);
+         const s=await window.__TAURI__.core.invoke('get_state');
+         if(s.settings.scale!==Number(pct)/100||!slider.isConnected)throw Error('Slider save or focus');
+       }
      }
+     const collapsed=innerWidth;
+     games.click();await until(()=>!side.hidden&&innerWidth>collapsed);
+     await wait(180);
+     const a=side.getBoundingClientRect(),b=content.getBoundingClientRect();
+     if(a.left<b.right-1||a.right>innerWidth+1||a.bottom>innerHeight||content.scrollWidth>content.clientWidth+1)
+       throw Error('Clipped flyout '+JSON.stringify([a,b]));
+     const race=side.querySelector('button'),guan=race.nextElementSibling;
+     if(race?.dataset.action!=='race'||race.textContent.trim()!=='跑得快'||guan?.dataset.action!=='guandan'||guan.textContent.trim()!=='掼蛋')
+       throw Error('Game labels or order');
+     const layout={width:innerWidth,collapsed,footer:document.querySelector('footer').textContent,scale:slider.value};
+     if(window.__checkGuandan){
+       await report('guandan',{...layout,placed:true,label:guan.textContent.trim()});guan.click();return
+     }
+     if(window.__checkRace){
+       await report('race',{...layout,placed:true,label:race.textContent.trim()});race.click();return
+     }
+     window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}));
+     await until(()=>side.hidden&&innerWidth===collapsed);
      await report(checked==='true'?'checked':'panel',{coats:15,menu:true,checked});
      dance.click();return
    }
@@ -100,7 +130,7 @@
    await shot('dance-game',p=>p.dancing&&p.mode==='game'&&!p.moving);
    await shot('dance-reduced',p=>p.dancing&&p.reduced&&p.jump===0);
    await until(()=>test.table);
-   const {area,targets,model}=test.table;
+   let {area,targets,model}=test.table;
    const frame=canvas.getBoundingClientRect();
    if((await window.__TAURI__.core.invoke('get_state')).hidden)throw Error('Main pet was hidden');
    const sample=document.createElement('canvas').getContext('2d');
@@ -137,6 +167,32 @@
    const after=canvas.getBoundingClientRect();
    if(frame.width!==after.width||frame.height!==after.height)throw Error('Main canvas resized');
    await tap('close');await until(()=>!test.table);
-   await shot('race-closed',p=>p.mode==='desk'&&!p.dancing,50)
+   await shot('race-closed',p=>p.mode==='desk'&&!p.dancing,50);
+   await until(()=>test.table?.kind==='guandan');
+   ({area,targets,model}=test.table);
+   if(model.state.left.some(n=>n!==27)||model.state.hand.length!==27)throw Error('Four seats');
+   await shot('guandan',()=>model.ready,160);
+   const originalHand=model.state.hand.join();
+   for(const level of [0,1,2]){
+     await tap('level-'+level);
+     if(model.difficulty!==level||model.state.hand.join()!==originalHand)throw Error('Guandan difficulty changed the deal')
+   }
+   await tap('card-0','card-3');
+   if(model.selected.size!==4)throw Error('Guandan sweep');
+   for(const [id,tag] of [[3,'left'],[2,'partner'],[1,'right']]){
+     await tap('guard-'+id);
+     await shot('guard-'+tag,()=>model.guard?.seat===id,150);
+     if(model.state.moves||model.selected.size!==4)throw Error('Guard consumed play');
+     await until(()=>!model.guard)
+   }
+   await tap('help');await tap('back');await tap('clear');await tap('hint');
+   if(!model.valid())throw Error('Invalid guandan hint');
+   await tap('play');await shot('guandan-play',()=>model.state.moves===1,360);
+   const remaining=model.state.hand.join();
+   await until(()=>model.state.moves>=4);
+   if(model.state.hand.join()!==remaining||model.state.turn!==0)throw Error('Hard replies changed player hand or turn');
+   await shot('guandan-hard',()=>model.ready&&model.progress===1,100);
+   await tap('close');await until(()=>!test.table);
+   await shot('guandan-closed',p=>p.mode==='desk'&&!p.dancing,50)
  })().catch(fail)})
 })();

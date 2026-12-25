@@ -61,8 +61,8 @@ pub fn hits(regions: &Value, x: f64, y: f64, through: bool) -> bool {
     regions.iter().any(|r| {
         // A table opened from the tray stays clickable even when the user
         // normally lets clicks pass through the pet. Never change that setting.
-        let table = r["kind"] == "table";
-        if through && !table {
+        let kind = r["kind"].as_str().unwrap_or_default();
+        if through && !matches!(kind, "table" | "hand" | "felt") {
             return false;
         }
         let [Some(rx), Some(ry), Some(w), Some(h)] =
@@ -75,7 +75,11 @@ pub fn hits(regions: &Value, x: f64, y: f64, through: bool) -> bool {
         }
         let dx = (x - rx) / w;
         let dy = (y - ry) / h;
-        if table {
+        if kind == "felt" {
+            // Sloping shoulders and rounded front edge of the four-seat table.
+            let inset = (153. - 0.55 * dy * 349.).max(0.) / 740.;
+            (0.0..=1.0).contains(&dy) && (inset..=1. - inset).contains(&dx)
+        } else if kind == "table" {
             let inset = 16. / 408. * (1. - dy);
             (0.0..=1.0).contains(&dy) && (inset..=1. - inset).contains(&dx)
         } else if r["kind"] == "ellipse" {
@@ -224,6 +228,30 @@ mod tests {
             assert!(!hits(&r, 27., 315., through));
             assert!(hits(&r, 200., 429., through));
             assert!(!hits(&r, 200., 465., through));
+        }
+    }
+    #[test]
+    fn guandan_fans_receive_clicks_but_the_top_corners_do_not() {
+        let r = json!([
+          {"kind":"felt","x":10,"y":269,"width":740,"height":349},
+          {"kind":"hand","x":99,"y":232,"width":100,"height":117},
+          {"kind":"hand","x":561,"y":232,"width":100,"height":117},
+          {"kind":"hand","x":278,"y":182,"width":204,"height":95}
+        ]);
+        for through in [false, true] {
+            for (x, y) in [
+                (149., 280.),
+                (611., 290.),
+                (380., 230.),
+                (76., 535.),
+                (680., 535.),
+                (380., 401.),
+            ] {
+                assert!(hits(&r, x, y, through));
+            }
+            assert!(!hits(&r, 20., 280., through));
+            assert!(!hits(&r, 720., 320., through));
+            assert!(!hits(&r, 250., 200., through));
         }
     }
     #[test]

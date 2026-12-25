@@ -23,7 +23,17 @@
     }
  }
  let controller=new Pad(),music=new Mixer(),transition=null;
- let table=null,tablePointer=null,tableAssets=null,requested=null;
+ let table=null,tablePointer=null,requested=null;
+ const tableScripts=new Map();
+ function loadTableScript(file){
+    if(!tableScripts.has(file))tableScripts.set(file,new Promise((resolve,reject)=>{
+       const el=document.createElement('script');
+       el.async=false;el.src=file+'.js';el.onload=resolve;
+       el.onerror=()=>{tableScripts.delete(file);el.remove();reject(Error(file))};
+       document.head.append(el)
+    }));
+    return tableScripts.get(file)
+ }
  function cancelTablePointer(){
     table?.cancel();tablePointer=null;cv.style.cursor=''
  }
@@ -32,27 +42,22 @@
     if(!table)return;
     cancelTablePointer();table=null;hover=false;reset();desk.lastAction=performance.now();fit()
  }
- async function startTable(){
-    if(table){closeTable();return}
+ async function startTable(kind){
+    if(table?.kind===kind){closeTable();return}
     const token=requested={};
     try{
        // Keep the card engine and its artwork out of normal pet startup.
-       if(!globalThis.PawTableView){
-          tableAssets??=Promise.all(['cards','race','table','table-art'].map(file=>
-             new Promise((resolve,reject)=>{
-                const el=document.createElement('script');
-                el.async=false;el.src=file+'.js';el.onload=resolve;el.onerror=reject;document.head.append(el)
-             })
-          ));
-          await tableAssets
-       }
+       const group=kind==='guandan';
+       const files=group?['cards','guandan','guandan-art']:['cards','race','table','table-art'];
+       await Promise.all(files.map(loadTableScript));
        if(requested!==token)return;
-       const next=PawTableView.create(c,prefs);
+       const next=(group?PawGuanView:PawTableView).create(c,prefs);
+       next.kind=kind;
        cancelTablePointer();endDemo();reset();rest(false);
        table=next;drag=swap=transition=dancePose=null;pad={};levels={};
        desk.lastAction=performance.now();fit()
     }catch(error){
-       tableAssets=null;
+       if(requested!==token)return;
        if(window.__pawTest)window.__pawTest.fail(error);
        invoke('diag_note',{note:'card table unavailable'})
     }
@@ -89,6 +94,9 @@
  const mouseKeys=Object.keys(images).filter(id=>id.startsWith('mouse-'));
  const gearKeys=()=>prefs.workMode==='desk'?[gear(),...mouseKeys]:prefs.workMode==='dj'?['dj','dj-lit']:[gear()];
  function regions(){
+    if(table?.area.regions){
+       invoke('set_hit_regions',{regions:table.area.regions});return
+    }
     const s=scale();
     const area=(kind,x,y,w,h)=>({kind,x:px(sign()<0?x+w:x),y:py(y),width:s*w,height:s*h});
     const {x,y}=desk.p.mouse,{x:dx,y:dy}=(dancePose||desk.p).head;
@@ -449,9 +457,13 @@
    listen('gamepad-frame',e=>{if(!table&&!prefs.paused){pad=e.payload;wake()}}),
    listen('dj-audio',e=>{if(!table&&!prefs.paused){levels=e.payload;if(levels.playing)wake();if(levels.beat&&levels.playing)music.beat(levels)}}),
    listen('pet-settings',e=>choose(e.payload)),
+   listen('quick-scale',({payload:s})=>{
+      if(!(s>=.4&&s<=1.4)||prefs.scale===s)return;
+      prefs={...prefs,scale:s};table?.resize(prefs);regions();wake()
+   }),
    listen('pet-dpi-changed',fit),
    listen('pet-action',({payload:a})=>{
-      if(a==='race'){startTable();return}
+      if(a==='race'||a==='guandan'){startTable(a);return}
       if(a==='end-table'||a==='keyboard-demo')closeTable();
       if(a==='hide'||a==='show'){
          hidden=a==='hide';swap=null;transition=null;reset();pad={};levels={};endDemo();

@@ -76,22 +76,34 @@ pub fn popup(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         modes = modes.item(&check(id, label, p["workMode"] == id)?);
     }
     let modes = modes.build()?;
+    let games = SubmenuBuilder::with_id(app, "games", t("games"))
+        .text("race", t("race"))
+        .text("guandan", t("guandan"))
+        .build()?;
     let mut builder = MenuBuilder::new(app)
         .item(&cats)
         .item(&modes)
         .item(&check("dance", t("dance"), p["dancing"] == true)?)
-        .text("race", t("race"))
-        .text("prefs", t("prefs"))
-        .text("hide", t("hide"))
+        .item(&games)
         .separator();
     for (id, setting) in TOGGLES {
         builder = builder.item(&check(id, t(id), p[setting] == true)?);
+        if id == "top" {
+            let pct = (p["scale"].as_f64().unwrap_or(1.) * 100.).round() as u32;
+            let mut sizes = SubmenuBuilder::new(app, format!("{}   {pct}%", t("size")));
+            for n in (40..=140).step_by(20) {
+                sizes = sizes.item(&check(&format!("size-{n}"), &format!("{n}%"), n == pct)?);
+            }
+            builder = builder.item(&sizes.build()?);
+        }
     }
     builder
         .text("demo", t("demo"))
         .text("reset", t("reset"))
         .separator()
+        .text("prefs", t("prefs"))
         .text("restart", t("restart"))
+        .text("hide", t("hide"))
         .text("exit", t("exit"))
         .build()
 }
@@ -106,6 +118,13 @@ const TOGGLES: [(&str, &str); 6] = [
 ];
 
 pub fn edit(id: &str, p: &Value) -> Option<Value> {
+    if let Some(value) = id.strip_prefix("size-") {
+        let pct = value
+            .parse::<u32>()
+            .ok()
+            .filter(|n| (40..=140).contains(n))?;
+        return Some(json!({"scale":f64::from(pct)/100.}));
+    }
     if let Some(cat) = id
         .strip_prefix("swap-")
         .filter(|b| settings::BREEDS.contains(b))
@@ -132,6 +151,14 @@ pub fn refresh(app: &AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn fallback_size_respects_the_slider_limits() {
+        let p = settings::defaults();
+        assert_eq!(edit("size-60", &p), Some(json!({"scale":0.6})));
+        assert_eq!(edit("size-141", &p), None);
+        assert_eq!(edit("size-39", &p), None);
+        assert_eq!(edit("games", &p), None);
+    }
     #[test]
     fn dance_toggles_independently_of_coat_and_mode() {
         let mut prefs = settings::defaults();

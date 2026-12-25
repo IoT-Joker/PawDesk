@@ -173,8 +173,10 @@ pub fn run(app: AppHandle) {
                 return Err("Show failed".into());
             }
             let menu = popup(&app).map_err(|e| e.to_string())?;
-            if menu.get("race").is_none() {
-                return Err("Missing native race action".into());
+            let games = menu.get("games").ok_or("Missing native games menu")?;
+            let games = games.as_submenu().ok_or("Expected a games submenu")?;
+            if games.get("race").is_none() || games.get("guandan").is_none() {
+                return Err("Missing native card action".into());
             }
             let original = state.prefs().clone();
             let position = main.outer_position().map_err(|e| e.to_string())?;
@@ -185,12 +187,22 @@ pub fn run(app: AppHandle) {
             check("main-race-hand")?;
             check("main-race")?;
             check("main-race-closed")?;
+            state.test_step.store(8, Ordering::Relaxed);
+            quick::open(&app, None)?;
+            check("quick-guandan")?;
+            check("main-guandan")?;
+            check("main-guard-left")?;
+            check("main-guard-partner")?;
+            check("main-guard-right")?;
+            check("main-guandan-play")?;
+            check("main-guandan-hard")?;
+            check("main-guandan-closed")?;
             if !main.is_visible().unwrap_or(false)
                 || main.outer_position().ok() != Some(position)
                 || main.inner_size().ok() != Some(size)
                 || *state.prefs() != original
             {
-                return Err("Pet or preferences changed after race".into());
+                return Err("Pet or preferences changed after card games".into());
             }
             Ok(())
         })();

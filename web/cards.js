@@ -41,9 +41,8 @@
    }
    return {paint,path,box,oval,grad,text,stamp,fish,star}
  }
- function back(){
+ function back(col='#db6450'){
     const c=layer(60,80),{box,oval,fish,path,star}=tools(c);
-    const col='#db6450';
     box(0,0,60,80,8,cream);box(3,3,54,74,6,col);box(7,7,46,66,4,null,'#fffbd68c',1);
     for(let i=0;i<4;i++)path('M11 '+(17+i*15)+'q5 5 10 0t10 0t10 0t8 0',null,'#fff2bd4d',1.5);
     oval(30,40,18,18,col);oval(30,40,16,16,'#fff7dc');
