@@ -305,7 +305,7 @@ fn store_asset(path: &Path, data: &[u8]) -> Result<(), String> {
 // A worker may outlive its deadline (e.g. blocked DNS), but can never write files.
 const CHECK_WAIT: Duration = Duration::from_secs(5);
 const DOWNLOAD_WAIT: Duration = Duration::from_secs(45);
-const PERIOD: Duration = Duration::from_secs(6 * 3600);
+const PERIOD: Duration = Duration::from_secs(30 * 60);
 
 fn bounded<T: Send + 'static>(
     timeout: Duration,
