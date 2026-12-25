@@ -212,7 +212,14 @@ async fn begin_drag(window: WebviewWindow) -> Result<(), String> {
     if window.label() != "main" {
         return Err("窗口不匹配".into());
     }
-    window.start_dragging().map_err(|e| e.to_string())
+    let pet = window.clone();
+    window
+        .run_on_main_thread(move || {
+            if let Ok(hwnd) = pet.hwnd() {
+                mouse::begin_drag(hwnd.0);
+            }
+        })
+        .map_err(|e| e.to_string())
 }
 #[tauri::command]
 fn reset_window_bounds(window: WebviewWindow, width: u32, height: u32) -> Result<String, String> {

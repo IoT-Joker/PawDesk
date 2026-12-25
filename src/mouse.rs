@@ -1,15 +1,59 @@
-//! Mouse-only wheel impulses. Never consume the original window message.
+//! Pet window dragging and non-consuming wheel impulses.
 use std::sync::atomic::{AtomicBool, AtomicI8, Ordering};
 use windows_sys::Win32::{
-    Foundation::{HWND, LPARAM, LRESULT, WPARAM},
+    Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM},
     UI::{
+        Input::KeyboardAndMouse::{
+            GetAsyncKeyState, GetCapture, ReleaseCapture, VK_LBUTTON, VK_RBUTTON,
+        },
         Input::*,
         Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
-        WindowsAndMessaging::{RI_MOUSE_WHEEL, WM_INPUT, WM_NCDESTROY},
+        WindowsAndMessaging::{
+            GetAncestor, GetCursorPos, GetSystemMetrics, PostMessageW, GA_ROOT, HTCAPTION,
+            RI_MOUSE_WHEEL, SM_SWAPBUTTON, WM_INPUT, WM_NCDESTROY, WM_NCLBUTTONDOWN,
+        },
     },
 };
 static WHEEL: AtomicI8 = AtomicI8::new(0);
 static ENABLED: AtomicBool = AtomicBool::new(false);
+
+fn drag_point() -> Option<POINT> {
+    // The WebView request can reach the UI thread after the button was released.
+    // GetAsyncKeyState reports physical buttons, including on left-handed setups.
+    let mut point = POINT::default();
+    // SAFETY: GetCursorPos writes only to this local POINT.
+    unsafe {
+        let primary = if GetSystemMetrics(SM_SWAPBUTTON) != 0 {
+            VK_RBUTTON
+        } else {
+            VK_LBUTTON
+        };
+        (GetAsyncKeyState(primary as i32) < 0 && GetCursorPos(&mut point) != 0).then_some(point)
+    }
+}
+
+pub fn begin_drag(window: HWND) {
+    // Tao 0.38 latches its dragging flag until WM_EXITSIZEMOVE. A cancelled
+    // move may never enter that loop, so send each gesture independently.
+    let Some(point) = drag_point() else {
+        return;
+    };
+    // WM_NCLBUTTONDOWN takes two signed screen coordinates packed by value.
+    let coords = (point.x as u16 as u32) | ((point.y as u16 as u32) << 16);
+    // SAFETY: runs on the pet's UI thread. Release only our WebView's capture.
+    unsafe {
+        let capture = GetCapture();
+        if !capture.is_null() && GetAncestor(capture, GA_ROOT) == window {
+            ReleaseCapture();
+        }
+        PostMessageW(
+            window,
+            WM_NCLBUTTONDOWN,
+            HTCAPTION as WPARAM,
+            coords as LPARAM,
+        );
+    }
+}
 
 pub fn pause() {
     ENABLED.store(false, Ordering::Relaxed);
