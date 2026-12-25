@@ -35,6 +35,8 @@ try {
     if ($LASTEXITCODE) { throw 'Dance check failed' }
     node tools/check-race.cjs
     if ($LASTEXITCODE) { throw 'Race check failed' }
+    node tools/check-guandan.cjs
+    if ($LASTEXITCODE) { throw 'Guandan check failed' }
     cargo test --locked --release
     if ($LASTEXITCODE) { throw 'Unit tests failed' }
     cargo clippy --locked --all-targets --release -- -D warnings

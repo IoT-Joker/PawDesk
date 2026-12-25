@@ -1,6 +1,6 @@
 {
   "productName": "PawDesk",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "identifier": "io.github.iot-joker.pawdesk",
   "build": {
     "frontendDist": "web"
