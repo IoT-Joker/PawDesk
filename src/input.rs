@@ -5,6 +5,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use windows_sys::Win32::{
     Foundation::{HWND, POINT},
     Graphics::Gdi::ScreenToClient,
+    System::SystemInformation::GetTickCount,
     UI::{
         Input::KeyboardAndMouse::{
             GetAsyncKeyState, GetLastInputInfo, LASTINPUTINFO, VK_LBUTTON, VK_MBUTTON, VK_RBUTTON,
@@ -13,6 +14,24 @@ use windows_sys::Win32::{
         WindowsAndMessaging::GetCursorPos,
     },
 };
+fn last_input_tick() -> Option<u32> {
+    let mut last = LASTINPUTINFO {
+        cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32,
+        dwTime: 0,
+    };
+    // SAFETY: initialized output struct. Only the session's input timestamp is requested.
+    (unsafe { GetLastInputInfo(&mut last) } != 0).then_some(last.dwTime)
+}
+fn idle_time(last: Option<u32>, now: u32) -> Option<Duration> {
+    // Both times are 32-bit uptime ticks. Reject ambiguous or future timestamps.
+    let elapsed = now.wrapping_sub(last?);
+    (elapsed <= i32::MAX as u32).then(|| Duration::from_millis(elapsed.into()))
+}
+pub fn idle_duration() -> Option<Duration> {
+    let last = last_input_tick();
+    // SAFETY: GetTickCount takes no arguments. Read after the input timestamp.
+    idle_time(last, unsafe { GetTickCount() })
+}
 pub fn status(paused: bool, follow: bool) -> Value {
     let description = if follow {
         "全局键位跟随已开启。共享屏幕时可切换到隐私模式。"
@@ -35,11 +54,17 @@ fn snapshot(paused: bool, follow: bool) -> Value {
     }
     s
 }
-pub fn hits(regions: &Value, x: f64, y: f64) -> bool {
+pub fn hits(regions: &Value, x: f64, y: f64, through: bool) -> bool {
     let Some(regions) = regions.as_array() else {
         return false;
     };
     regions.iter().any(|r| {
+        // A table opened from the tray stays clickable even when the user
+        // normally lets clicks pass through the pet. Never change that setting.
+        let table = r["kind"] == "table";
+        if through && !table {
+            return false;
+        }
         let [Some(rx), Some(ry), Some(w), Some(h)] =
             ["x", "y", "width", "height"].map(|k| r[k].as_f64())
         else {
@@ -50,7 +75,10 @@ pub fn hits(regions: &Value, x: f64, y: f64) -> bool {
         }
         let dx = (x - rx) / w;
         let dy = (y - ry) / h;
-        if r["kind"] == "ellipse" {
+        if table {
+            let inset = 16. / 408. * (1. - dy);
+            (0.0..=1.0).contains(&dy) && (inset..=1. - inset).contains(&dx)
+        } else if r["kind"] == "ellipse" {
             (dx - 0.5).powi(2) + (dy - 0.5).powi(2) <= 0.25
         } else {
             (0.0..=1.0).contains(&dx) && (0.0..=1.0).contains(&dy)
@@ -90,16 +118,7 @@ impl Reader {
         let paused = prefs["paused"] == true || prefs["workMode"] != "desk";
         let privacy = prefs["privacyMode"] == true;
         let follow = !paused && keycaps::enabled(prefs);
-        let mut last = LASTINPUTINFO {
-            cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32,
-            dwTime: 0,
-        };
-        // SAFETY: initialized struct with the expected size. No device data is requested.
-        let stamp = if !paused && unsafe { GetLastInputInfo(&mut last) != 0 } {
-            Some(last.dwTime)
-        } else {
-            None
-        };
+        let stamp = if paused { None } else { last_input_tick() };
         let scroll = crate::mouse::take(!paused && !privacy);
         // SAFETY: these are the five documented mouse-button constants only.
         let buttons = [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON, VK_XBUTTON1, VK_XBUTTON2]
@@ -180,12 +199,32 @@ impl Reader {
 mod tests {
     use super::*;
     #[test]
+    fn idle_time_handles_tick_wrap_and_rejects_unavailable_or_future_stamps() {
+        assert_eq!(idle_time(None, 400_000), None);
+        assert_eq!(idle_time(Some(400_001), 400_000), None);
+        assert_eq!(idle_time(Some(400_000), 400_000), Some(Duration::ZERO));
+        assert_eq!(
+            idle_time(Some(u32::MAX - 99_999), 200_000),
+            Some(Duration::from_secs(300))
+        );
+    }
+    #[test]
     fn edges() {
         let r = json!([{"kind":"ellipse","x":1,"y":2,"width":100,"height":40},{"kind":"control","x":200,"y":200,"width":50,"height":10}]);
-        assert!(hits(&r, 51., 22.));
-        assert!(!hits(&r, 1., 2.));
-        assert!(hits(&r, 240., 206.));
-        assert!(!hits(&r, 500., 300.));
+        assert!(hits(&r, 51., 22., false));
+        assert!(!hits(&r, 1., 2., false));
+        assert!(hits(&r, 240., 206., false));
+        assert!(!hits(&r, 500., 300., false));
+        assert!(!hits(&r, 51., 22., true));
+    }
+    #[test]
+    fn transparent_edges_pass_clicks_while_cards_are_playable() {
+        let r = json!([{"kind":"table","x":26,"y":314,"width":408,"height":150}]);
+        for through in [false, true] {
+            assert!(!hits(&r, 27., 315., through));
+            assert!(hits(&r, 200., 429., through));
+            assert!(!hits(&r, 200., 465., through));
+        }
     }
     #[test]
     fn no_key_data() {

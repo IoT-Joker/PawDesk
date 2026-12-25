@@ -146,7 +146,7 @@
  const progress=create('progress',{max:100,value:0});
  const currentLabel=create('h3',{}),message=create('p',{});
  pages.update.append(create('div',{id:'updateBox'},create('img',{src:'badge.svg',alt:''}),create('div',{className:'space'},currentLabel,message,progress,updateActions)),
-    title('更新方式'),toggle('autoUpdate','自动更新','启动时先更新再显示桌宠。运行中每 6 小时后台检查，不会强制重启。'),
+    title('更新方式'),toggle('autoUpdate','自动更新','启动时检查更新，运行中每 6 小时检查一次。新版下载并校验后，键鼠空闲满 5 分钟会自动重启桌宠。'),
     title('关于 PawDesk'),create('p',{},'猫爪桌面 · Windows x64 · 猫咪与音效素材来自 Chingyim 的 Clack Clack'),create('p',{id:'updateSources'},'优先从 GitHub 检查更新。清单使用 Ed25519 验签，程序文件核对大小与 SHA-256。'),
     group(btn('查看 GitHub 仓库',()=>invoke('open_link'))),
     tip('更新不会安装系统服务，也不会上传按键、声音或你的偏好。若网络不可用，现有版本可继续运行。'));
@@ -155,7 +155,7 @@
    progress.hidden=u?.state!=='downloading';updateActions.replaceChildren();
    $('nav-update').classList.toggle('update-dot',u?.state==='ready');
    if(u?.state==='ready'){
-      message.textContent='v'+u.version+' 已校验。'+(p.autoUpdate?'下次启动会自动切换。':'点击按钮后切换。')+(u.notes?'\n'+u.notes:'');
+      message.textContent='v'+u.version+' 已校验。'+(p.autoUpdate&&!u.manualOnly?'键鼠空闲满 5 分钟后，桌宠会自动重启更新。':'点击下方按钮重启更新。')+(u.notes?'\n'+u.notes:'');
       updateActions.append(btn('立即重启更新',()=>invoke('restart_for_update'),'primary'));
    }else if(u?.state==='checking'||u?.state==='downloading'){
       const source=u.source||'GitHub';

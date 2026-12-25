@@ -39,7 +39,7 @@ pub fn open(app: &AppHandle, point: Option<PhysicalPosition<f64>>) -> Result<(),
     let bounds = monitor.work_area();
     let dpi = monitor.scale_factor();
     let width = 332_f64.min(f64::from(bounds.size.width) / dpi);
-    let height = 454_f64.min(f64::from(bounds.size.height) / dpi);
+    let height = 496_f64.min(f64::from(bounds.size.height) / dpi);
     let x = origin(
         point.x as i32,
         bounds.position.x,
@@ -71,6 +71,9 @@ pub fn open(app: &AppHandle, point: Option<PhysicalPosition<f64>>) -> Result<(),
         .on_navigation(|url| url.host_str() == Some("tauri.localhost") || url.scheme() == "tauri");
     if state.smoke {
         builder = builder.initialization_script(include_str!("probe.js"));
+        if state.test_step.load(Ordering::Relaxed) == 7 {
+            builder = builder.initialization_script("window.__checkRace=true;");
+        }
     }
     let window = builder.build().map_err(|e| e.to_string())?;
     if let Err(e) = window.set_position(PhysicalPosition::new(x, y)) {

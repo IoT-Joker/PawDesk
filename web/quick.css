@@ -19,6 +19,8 @@ header{display:flex;align-items:center;background:linear-gradient(118deg,#edeaff
 .option{flex:1;justify-content:flex-start;gap:12px;min-height:38px;padding:6px 12px}
 .option svg{color:#655e82}
 .option[data-action=dance] svg{color:#ca5728}
+.option[data-action=race] svg:first-child{color:#5157bb}
+.option[data-action=race] svg:last-child{width:15px}
 .option[aria-checked=true] svg{color:var(--purple)}
 .option svg:last-child:not(:first-child),.option .lever{margin-left:auto}
 .option .lever{transform:scale(.84);transform-origin:right}

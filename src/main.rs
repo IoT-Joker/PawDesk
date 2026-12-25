@@ -307,6 +307,9 @@ fn next_breed(p: &Value, scheduled: bool) -> String {
 fn dispatch(app: &AppHandle, id: &str) {
     let st = app.state::<Local>();
     let s = st.prefs().clone();
+    if matches!(id, "desk" | "game" | "dj") {
+        let _ = app.emit_to("main", "pet-action", "end-table");
+    }
     if let Some(patch) = pet_menu::edit(id, &s) {
         if let Ok(prefs) = apply(app, patch) {
             if id == "privacy" {
@@ -321,6 +324,12 @@ fn dispatch(app: &AppHandle, id: &str) {
         return;
     }
     match id {
+        "race" => {
+            if st.hidden.load(Ordering::Relaxed) {
+                set_pet_hidden(app.clone(), false);
+            }
+            let _ = app.emit_to("main", "pet-action", id);
+        }
         "demo" => {
             if let Some(w) = app.get_webview_window("main") {
                 set_pet_hidden(app.clone(), false);
@@ -399,6 +408,7 @@ fn background(app: AppHandle, w: WebviewWindow) {
                 desktop::consume_activation(&app, &st.root);
                 placement.observe(&w, &st.root);
                 st.health.check(&w, &st.root, st.invisible());
+                update::restart_if_idle(&app, &st);
             }
             let covered = !st.smoke && fullscreen::should_hide(&prefs);
             if covered != st.covered.swap(covered, Ordering::Relaxed) {
@@ -456,7 +466,12 @@ fn background(app: AppHandle, w: WebviewWindow) {
                 let (x, y) = reader.last;
                 let pass = {
                     let r = st.regions();
-                    prefs["clickThrough"] == true || (!r.is_null() && !input::hits(&r, x, y))
+                    let through = prefs["clickThrough"] == true;
+                    if r.is_null() {
+                        through
+                    } else {
+                        !input::hits(&r, x, y, through)
+                    }
                 };
                 if ignored != pass
                     && (!reader.left || ignored)

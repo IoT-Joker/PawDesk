@@ -22,6 +22,11 @@
      if(!dance||content.scrollHeight>content.clientHeight+1)
         throw Error('Popup dance toggle or layout');
      const checked=dance.getAttribute('aria-checked');
+     const race=dance.nextElementSibling;
+     if(race?.dataset.action!=='race'||race.textContent.trim()!=='跑得快')throw Error('Race menu label or order');
+     if(window.__checkRace){
+       await report('race',{placed:true,label:race.textContent.trim()});race.click();return
+     }
      await report(checked==='true'?'checked':'panel',{coats:15,menu:true,checked});
      dance.click();return
    }
@@ -94,5 +99,44 @@
    await shot('dance-dj',p=>p.dancing&&p.mode==='dj');
    await shot('dance-game',p=>p.dancing&&p.mode==='game'&&!p.moving);
    await shot('dance-reduced',p=>p.dancing&&p.reduced&&p.jump===0);
+   await until(()=>test.table);
+   const {area,targets,model}=test.table;
+   const frame=canvas.getBoundingClientRect();
+   if((await window.__TAURI__.core.invoke('get_state')).hidden)throw Error('Main pet was hidden');
+   const sample=document.createElement('canvas').getContext('2d');
+   for(const el of [document.documentElement,document.body,canvas]){
+     const style=getComputedStyle(el);
+     sample.fillStyle=style.backgroundColor;sample.fillRect(0,0,1,1);
+     if(style.backgroundImage!=='none'||sample.getImageData(0,0,1,1).data[3]!==0)
+       throw Error(el.tagName+' has a backdrop '+style.backgroundColor)
+   }
+   const context=canvas.getContext('2d');
+   for(const x of [0,canvas.width-1]){
+     const edge=context.getImageData(x,0,1,canvas.height).data;
+     for(let i=3;i<edge.length;i+=4)if(edge[i]!==0)throw Error('Opaque outer edge')
+   }
+   const tap=async (key,end=key)=>{
+     await until(()=>targets.get(key)?.enabled);
+     const send=(name,k)=>{
+       const {x,y}=targets.get(k);
+       canvas.dispatchEvent(new PointerEvent(name,{bubbles:true,button:0,pointerId:9,
+         clientX:area.x+x*area.s,clientY:area.y+y*area.s}))
+     };
+     send('pointerdown',key);if(end!==key)send('pointermove',end);send('pointerup',end);
+     await wait(120)
+   };
+   if(model.state.hand.length!==16||model.state.left!==16)throw Error('Deal');
+   for(const level of [0,1,2]){
+     await tap('level-'+level);if(model.level!==level)throw Error('Level')
+   }
+   await tap('help');await tap('back');
+   await tap('card-0','card-3');if(model.selected.size!==4)throw Error('Sweep');
+   await tap('clear');await tap('hint');await shot('race-hand',()=>model.valid(),0);
+   await tap('play');await until(()=>model.state.moves===2);
+   await shot('race',()=>true,460)
+   const after=canvas.getBoundingClientRect();
+   if(frame.width!==after.width||frame.height!==after.height)throw Error('Main canvas resized');
+   await tap('close');await until(()=>!test.table);
+   await shot('race-closed',p=>p.mode==='desk'&&!p.dancing,50)
  })().catch(fail)})
 })();

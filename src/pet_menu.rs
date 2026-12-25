@@ -80,6 +80,7 @@ pub fn popup(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         .item(&cats)
         .item(&modes)
         .item(&check("dance", t("dance"), p["dancing"] == true)?)
+        .text("race", t("race"))
         .text("prefs", t("prefs"))
         .text("hide", t("hide"))
         .separator();

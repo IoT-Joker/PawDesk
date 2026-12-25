@@ -44,8 +44,9 @@
      const el=action(key,id,text,'mode');el.setAttribute('aria-pressed',p.workMode===key);
      group.append(el)
    }
+   const race=action('race','race','跑得快');race.append(icon('right'));
    root.append(group,
-     toggle('dance','dance','跳舞',p.dancing),toggle('rest','pause','暂停互动',p.paused),
+     toggle('dance','dance','跳舞',p.dancing),race,toggle('rest','pause','暂停互动',p.paused),
      toggle('top','top','保持置顶',p.alwaysOnTop),
      link(button('option','更多操作',icon('more'),'更多操作',icon('right')),'more'),
      make('footer','',action('prefs','prefs','设置'),action('hide',hidden?'show':'hide',hidden?'显示':'隐藏'),action('exit','exit','退出')))

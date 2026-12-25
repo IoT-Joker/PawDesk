@@ -172,6 +172,26 @@ pub fn run(app: AppHandle) {
             if !main.is_visible().unwrap_or(false) {
                 return Err("Show failed".into());
             }
+            let menu = popup(&app).map_err(|e| e.to_string())?;
+            if menu.get("race").is_none() {
+                return Err("Missing native race action".into());
+            }
+            let original = state.prefs().clone();
+            let position = main.outer_position().map_err(|e| e.to_string())?;
+            let size = main.inner_size().map_err(|e| e.to_string())?;
+            state.test_step.store(7, Ordering::Relaxed);
+            quick::open(&app, None)?;
+            check("quick-race")?;
+            check("main-race-hand")?;
+            check("main-race")?;
+            check("main-race-closed")?;
+            if !main.is_visible().unwrap_or(false)
+                || main.outer_position().ok() != Some(position)
+                || main.inner_size().ok() != Some(size)
+                || *state.prefs() != original
+            {
+                return Err("Pet or preferences changed after race".into());
+            }
             Ok(())
         })();
         let _=fs::write(state.root.join("result.json"),json!({"ok":result.is_ok(),"error":result.as_ref().err(),"version":env!("CARGO_PKG_VERSION")}).to_string());

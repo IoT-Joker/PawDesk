@@ -222,12 +222,42 @@ pub struct Updates {
     busy: AtomicBool,
     stop: AtomicBool,
     ready: AtomicBool,
+    idle_armed: AtomicBool,
 }
 impl Updates {
+    fn arm_idle(&self, status: &Value) {
+        self.idle_armed.store(
+            status["state"] == "ready" && status["manualOnly"] != true,
+            Ordering::Release,
+        );
+    }
+    fn begin_idle_restart(
+        &self,
+        idle: impl Fn() -> Option<Duration>,
+        verify: impl FnOnce() -> Result<(), String>,
+    ) -> Result<bool, String> {
+        let due = || idle().is_some_and(|elapsed| elapsed >= Duration::from_secs(5 * 60));
+        if !self.idle_armed.load(Ordering::Acquire)
+            || !due()
+            || self.busy.swap(true, Ordering::AcqRel)
+        {
+            return Ok(false);
+        }
+        // Verification may take long enough for the user to resume work.
+        let result = verify().map(|()| due());
+        if !matches!(result, Ok(false)) {
+            self.idle_armed.store(false, Ordering::Release);
+        }
+        if !matches!(result, Ok(true)) {
+            self.busy.store(false, Ordering::Release);
+        }
+        result
+    }
     pub fn cancel(&self) {
         self.stop.store(true, Ordering::Release)
     }
     fn set(&self, app: &AppHandle, data: Value) {
+        self.arm_idle(&data);
         *self.status.lock().unwrap() = data.clone();
         let _ = app.emit_to("settings", "update-status", data);
     }
@@ -546,12 +576,46 @@ pub fn restart_for_update(app: AppHandle, window: WebviewWindow) -> Result<(), S
     if window.label() != "settings"
         || state.smoke
         || state.updates.status.lock().unwrap()["state"] != "ready"
+        || state.updates.busy.swap(true, Ordering::AcqRel)
     {
         return Err("更新还未准备好".into());
     }
-    fs::write(state.root.join("updates").join("manual"), b"apply").map_err(|e| e.to_string())?;
+    if let Err(e) = fs::write(state.root.join("updates").join("manual"), b"apply") {
+        state.updates.busy.store(false, Ordering::Release);
+        return Err(e.to_string());
+    }
     app.request_restart();
     Ok(())
+}
+
+// Called from the existing desktop timer, including when the pet is hidden.
+// No input query or disk access unless a verified update is waiting.
+pub fn restart_if_idle(app: &AppHandle, st: &Local) {
+    let u = &st.updates;
+    let idle = || {
+        if st.smoke
+            || !st.running.load(Ordering::Acquire)
+            || !u.ready.load(Ordering::Acquire)
+            || st.prefs()["autoUpdate"] != true
+        {
+            return None;
+        }
+        input::idle_duration()
+    };
+    let dir = || st.root.join("updates");
+    match u.begin_idle_restart(idle, || pending(&dir()).map(|_| ())) {
+        Ok(false) => {}
+        Ok(true) => {
+            // Separate from "manual": this must never override a disabled preference.
+            if let Err(e) = fs::write(dir().join("idle"), b"restart") {
+                u.set(app, json!({"state":"error","message":e.to_string()}));
+                u.busy.store(false, Ordering::Release);
+                return;
+            }
+            app.request_restart();
+        }
+        Err(e) => u.set(app, json!({"state":"error","message":e})),
+    }
 }
 
 pub fn schedule(app: AppHandle) {
@@ -559,7 +623,12 @@ pub fn schedule(app: AppHandle) {
         let st = app.state::<Local>();
         let dir = st.root.join("updates");
         if let Ok((r, _)) = pending(&dir) {
-            st.updates.set(&app, ready_status(&r));
+            let mut status = ready_status(&r);
+            // A package left after a failed automatic startup must not cause a restart loop.
+            if st.prefs()["autoUpdate"] == true {
+                status["manualOnly"] = json!(true);
+            }
+            st.updates.set(&app, status);
         }
         // Retry a failed startup check in the background. A successful check
         // must not trigger a second network request just after the window appears.
@@ -607,11 +676,12 @@ impl Updates {
             return false;
         }
         let manual = fs::remove_file(dir.join("manual")).is_ok();
+        let idle = fs::remove_file(dir.join("idle")).is_ok();
         let automatic = settings::load(&root.join("settings.json"))["autoUpdate"] == true;
         if !automatic && !manual {
             return false;
         }
-        if automatic && !manual {
+        if automatic && !manual && !idle {
             let state = match prepare(&dir, true, &|| Ok(()), |_| {}) {
                 Ok(_) => json!({"state":"current","version":CURRENT}),
                 Err(e) => json!({"state":"error","message":e}),
@@ -619,13 +689,13 @@ impl Updates {
             *self.status.lock().unwrap() = state;
         }
         // A previously verified download is also usable when GitHub is offline.
-        apply_pending(base, guard)
+        apply_pending(base, guard, idle)
     }
 }
 
 // Run only after acquiring the single-instance lock. No shell, installer, registry
 // or elevation is needed. The previous executable remains available for rollback.
-fn apply_pending(base: &Path, guard: &fs::File) -> bool {
+fn apply_pending(base: &Path, guard: &fs::File, idle: bool) -> bool {
     let root = base.join("runtime");
     let dir = root.join("updates");
     let Ok((r, data)) = pending(&dir) else {
@@ -658,7 +728,7 @@ fn apply_pending(base: &Path, guard: &fs::File) -> bool {
     let mut cmd = Command::new(&exe);
     cmd.current_dir(base)
         .arg(format!("--after-update={}", r.tag));
-    if std::env::args().any(|s| s == "--settings") {
+    if !idle && std::env::args().any(|s| s == "--settings") {
         cmd.arg("--settings");
     }
     if let Ok(mut child) = cmd.spawn() {
@@ -701,6 +771,82 @@ fn apply_pending(base: &Path, guard: &fs::File) -> bool {
 mod tests {
     use super::*;
     use ed25519_dalek::{Signer, SigningKey};
+    #[test]
+    fn idle_restart_needs_a_ready_package_and_five_minutes_of_inactivity() {
+        let updates = Updates::default();
+        let idle = || Some(Duration::from_millis(300_000));
+        assert!(!updates
+            .begin_idle_restart(idle, || panic!("nothing prepared"))
+            .unwrap());
+        updates.arm_idle(&json!({"state":"downloading"}));
+        assert!(!updates
+            .begin_idle_restart(idle, || panic!("incomplete"))
+            .unwrap());
+        updates.arm_idle(&json!({"state":"ready"}));
+        for elapsed in [
+            None,
+            Some(Duration::ZERO),
+            Some(Duration::from_millis(299_999)),
+        ] {
+            assert!(!updates
+                .begin_idle_restart(|| elapsed, || panic!("too early"))
+                .unwrap());
+        }
+        assert!(updates.begin_idle_restart(idle, || Ok(())).unwrap());
+        assert!(!updates
+            .begin_idle_restart(idle, || panic!("duplicate"))
+            .unwrap());
+    }
+    #[test]
+    fn idle_restart_defers_on_new_input_or_disabled_updates_during_validation() {
+        let updates = Updates::default();
+        updates.arm_idle(&json!({"state":"ready"}));
+        let quiet = Some(Duration::from_secs(360));
+        for next in [Some(Duration::ZERO), None] {
+            let elapsed = std::cell::Cell::new(quiet);
+            assert!(!updates
+                .begin_idle_restart(
+                    || elapsed.get(),
+                    || {
+                        elapsed.set(next);
+                        Ok(())
+                    }
+                )
+                .unwrap());
+            assert_eq!(elapsed.get(), next);
+        }
+        updates.busy.store(true, Ordering::Release);
+        assert!(!updates
+            .begin_idle_restart(|| quiet, || panic!("busy"))
+            .unwrap());
+        updates.busy.store(false, Ordering::Release);
+        assert!(updates.begin_idle_restart(|| quiet, || Ok(())).unwrap());
+    }
+    #[test]
+    fn idle_does_not_loop_after_a_failed_install() {
+        let updates = Updates::default();
+        updates.arm_idle(&json!({"state":"ready","manualOnly":true}));
+        assert!(!updates
+            .begin_idle_restart(|| Some(Duration::from_secs(600)), || Ok(()))
+            .unwrap());
+        updates.arm_idle(&json!({"state":"ready"}));
+        assert!(updates
+            .begin_idle_restart(|| Some(Duration::from_secs(600)), || Ok(()))
+            .unwrap());
+    }
+    #[test]
+    fn idle_restart_rejects_invalidated_downloads_without_retrying_every_frame() {
+        let updates = Updates::default();
+        updates.arm_idle(&json!({"state":"ready"}));
+        let idle = || Some(Duration::from_secs(900));
+        assert!(updates
+            .begin_idle_restart(idle, || Err("invalid".into()))
+            .is_err());
+        assert!(!updates.busy.load(Ordering::Acquire));
+        assert!(!updates
+            .begin_idle_restart(idle, || panic!("failed package"))
+            .unwrap());
+    }
     #[test]
     fn default_gitee_routes_use_the_public_pawdesk_mirror() {
         let mirror = mirror_repo(GITEE_REPO).unwrap();
@@ -897,10 +1043,37 @@ mod tests {
         stage(&dir, &raw, b"MZabc", || Ok(())).unwrap();
         assert!(!installing(&dir, Some("9.9.9")));
         let updates = Updates::default();
+        fs::write(dir.join("idle"), b"restart").unwrap();
         assert!(!updates.before_launch(&base, &lock));
+        assert!(
+            !dir.join("idle").exists(),
+            "idle requests must be consumed even when disabled"
+        );
         assert!(updates.status.lock().unwrap().is_null());
         assert_eq!(fs::read(dir.join("latest.json")).unwrap(), raw);
         assert_eq!(fs::read(dir.join("PawDesk.next")).unwrap(), b"MZabc");
+        drop(lock);
+        fs::remove_dir_all(base).unwrap();
+    }
+    #[test]
+    fn idle_relaunch_does_not_fetch_again_or_apply_a_corrupt_package() {
+        let base = std::env::temp_dir().join(format!("pawdesk-idle-{}", std::process::id()));
+        let dir = base.join("runtime/updates");
+        fs::create_dir_all(&dir).unwrap();
+        let lock = fs::File::create(base.join("runtime.lock")).unwrap();
+        lock.try_lock().unwrap();
+        fs::write(
+            base.join("runtime/settings.json"),
+            br#"{"autoUpdate":true}"#,
+        )
+        .unwrap();
+        fs::write(dir.join("idle"), b"restart").unwrap();
+        fs::write(dir.join("latest.json"), b"invalid").unwrap();
+        let updates = Updates::default();
+        assert!(!updates.before_launch(&base, &lock));
+        assert!(!dir.join("idle").exists());
+        assert!(updates.status.lock().unwrap().is_null());
+        assert!(!dir.join("PawDesk.previous").exists());
         drop(lock);
         fs::remove_dir_all(base).unwrap();
     }
