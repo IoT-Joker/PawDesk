@@ -37,6 +37,10 @@ try {
     if ($LASTEXITCODE) { throw 'Race check failed' }
     node tools/check-guandan.cjs
     if ($LASTEXITCODE) { throw 'Guandan check failed' }
+    foreach ($check in 'loaf', 'play', 'toys', 'closet') {
+        node "tools/check-$check.cjs"
+        if ($LASTEXITCODE) { throw "Check failed for $check" }
+    }
     cargo test --locked --release
     if ($LASTEXITCODE) { throw 'Unit tests failed' }
     cargo clippy --locked --all-targets --release -- -D warnings
