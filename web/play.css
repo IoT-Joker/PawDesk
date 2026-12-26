@@ -1,0 +1,17 @@
+#toys:not([hidden]){
+  position:fixed;display:flex;align-items:center;gap:3px;padding:4px;
+  font:600 12px/1.3 "Microsoft YaHei UI",sans-serif;color:#4f496b;
+  white-space:nowrap;user-select:none;transform-origin:top center;
+  background:#fffdf9f7;border:1px solid #d4cdeb;border-radius:24px;
+  box-shadow:0 2px 6px #32274e25;
+}
+#toys button{
+  width:30px;height:30px;display:grid;place-items:center;border-radius:50%;
+  border:0;color:#665985;background:none;cursor:pointer;padding:0;
+}
+#toys span{padding:0 8px 0 5px;min-width:132px;text-align:center}
+#toys svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round}
+#toys button:hover{background:#eae7fa}
+#toys button[aria-pressed=true]{background:#6553c9;color:white}
+#toys button[data-toy=close]{background:#f2eff7}
+#toys button[data-toy=close]:hover{color:#ad2f4c;background:#ffe3e3}

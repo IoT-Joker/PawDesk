@@ -56,7 +56,8 @@
      if(focus)side.querySelector('button').focus({preventScroll:true})
    }).catch(()=>choose('native'))
  }
- for(const [id,label] of [['race','跑得快'],['guandan','掼蛋']]){
+ for(const [id,label] of [['race','跑得快'],['guandan','掼蛋'],['yarn','毛线球'],['laser','激光笔'],['box','纸箱诱惑'],['loaf','摸鱼一下']]){
+   if(id==='yarn')side.append(make('hr',''));
    const el=action(id,id,label);el.setAttribute('role','menuitem');side.append(el)
  }
  root.addEventListener('scroll',positionGames);
@@ -96,7 +97,9 @@
    const cat=PawArt.cats.find(c=>c.id===p.breed);
    const info=make('div','info',make('strong','',title(cat)),make('small','','切换猫咪'));
    const head=button('head','切换猫咪',portrait(cat),info,icon('right'));
-   root.append(make('header','',link(head,'swap'),action('next','next','下一只','next')));
+   const closet=action('closet','closet','猫咪衣柜','next closet');
+   closet.replaceChildren(icon('closet'));
+   root.append(make('header','',link(head,'swap'),closet,action('next','next','下一只','next')));
    const group=make('div','modes');
    for(const [key,text,id] of modes){
      const el=action(key,id,text,'mode');el.setAttribute('aria-pressed',p.workMode===key);
@@ -114,7 +117,8 @@
        action('hide',hidden?'show':'hide',hidden?'显示':'隐藏'),action('exit','exit','退出')))
  }
  function more(){
-   root.append(toggle('privacy','privacy','隐私模式',p.privacyMode),
+   root.append(action('closet','closet','猫咪衣柜'),toggle('loafing','loaf','随机摸鱼',p.loafing),
+     toggle('privacy','privacy','隐私模式',p.privacyMode),
      toggle('through','through','鼠标穿透',p.clickThrough),
      toggle('mirror','mirror','左右镜像',p.mirrorMode),
      toggle('bubbles','bubbles','按键气泡',p.showKeyBubbles),
@@ -133,6 +137,7 @@
    root.append(grid,action('cats','cats','管理猫咪','manage'))
  }
  function render(){
+   PawCloset.set(p.outfits);
    showGames(false);
    root.replaceChildren();root.dataset.tab=tab;
    document.body.classList.toggle('reduce',p.reducedMotion);

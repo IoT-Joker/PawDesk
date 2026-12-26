@@ -28,7 +28,7 @@
  $('github').prepend(icon('source'));$('github').append(icon('link'));
  $('close').append(icon('close'));$('mini').append(icon('mini'));
  $('mini').onclick=act(()=>getCurrentWindow().minimize());
- const sections={general:'我的桌宠',cats:'猫咪图鉴',input:'键鼠互动',desktop:'桌面行为',timer:'轮换计划',update:'版本与更新'};
+ const sections={general:'我的桌宠',cats:'猫咪图鉴',closet:'猫咪衣柜',input:'键鼠互动',desktop:'桌面行为',timer:'轮换计划',update:'版本与更新'};
  const pages={};
  let current='general',only=false;
  const init=await invoke('get_settings_state');
@@ -42,6 +42,7 @@
        else $('nav-'+page).removeAttribute('aria-current')
     }
     $('pages').scrollTop=0;
+    if(id==='closet')refreshCloset()
  }
  for(const [id,label] of Object.entries(sections)){
     const nav=btn(label,()=>goto(id),'',{id:'nav-'+id});nav.prepend(icon(id));
@@ -85,7 +86,7 @@
  const rename=create('input',{type:'text',maxlength:16,id:'alias',placeholder:'给猫咪起个名字','aria-label':'给当前猫咪改名'});
  const saveName=()=>save({breedNames:{[p.breed]:rename.value.trim()}});
  rename.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)act(saveName)()};
- pages.cats.append(group(filter,btn('只看收藏',()=>{only=!only;gallery()},'',{id:'onlyFav'})),
+ pages.cats.append(group(filter,btn('只看收藏',()=>{only=!only;gallery()},'',{id:'onlyFav'}),btn('猫咪衣柜',()=>goto('closet'))),
    create('div',{id:'cards'}),group(rename,btn('保存名字',saveName,'primary'),btn('恢复原名',()=>save({breedNames:{[p.breed]:''}}),'ghost')),
    toggle('handoverAnimation','切换时播放双猫交接动画'),toggle('handoverSound','换猫时播放猫叫','只在双猫交接动画中播放。'));
  $('onlyFav').prepend(icon('star'));filter.oninput=()=>gallery();
@@ -106,10 +107,72 @@
     }
     if(!box.children.length){const empty=tip(only?'还没有收藏。点击猫咪头像旁的星星即可收藏。':'没有找到这只猫，试试其他名字。');empty.style.gridColumn='1/-1';box.append(empty)}
  }
+ // A fitting changes this preview only. Save a complete look for just the cat
+ // being styled, even if the rotation timer switches cats during the request.
+ const wardrobe=PawCloset.slots,slots=Object.keys(wardrobe);
+ const fitting=art(560,580);fitting.id='closet-preview';
+ const modelName=create('h3',{}),status=create('span',{'aria-live':'polite'});
+ const rack=create('div',{className:'rack'}),items=[];
+ const applyLook=btn('保存搭配',()=>wear(draft),'primary',{id:'closet-save'});
+ const clearLook=btn('全部脱下',()=>wear({}),'ghost',{id:'closet-clear'});
+ const fittingRoom=create('div',{className:'fitting'},create('div',{className:'fitting-caption'},modelName,status),
+   fitting,group(applyLook,clearLook));
+ pages.closet.append(create('div',{className:'wardrobe'},fittingRoom,rack),
+   create('p',{className:'closet-hint'},'点选配饰试穿，再点一次摘下。每只猫单独保存搭配。',btn('去图鉴换猫',()=>goto('cats'),'ghost')));
+ let modelId,draft,original,savingLook=false,paintId=0;
+ const sameLook=(a,b)=>slots.every(key=>a[key]===b[key]);
+ for(const [slot,{label:category,items:collection}] of Object.entries(wardrobe)){
+    const grid=create('div',{className:'wear-grid',role:'group','aria-label':category});
+    rack.append(title(category),grid);
+    for(const [item,name] of Object.entries(collection)){
+       const sample=art(180,108);PawCloset.swatch(sample,slot,item);
+       const tile=btn(sample,()=>{
+          if(draft[slot]===item)delete draft[slot];else draft[slot]=item;
+          refreshCloset()
+       },'accessory',{'data-wear':item,'aria-pressed':false});
+       tile.append(name,icon('check'));grid.append(tile);items.push({slot,item,tile})
+    }
+ }
+ async function wear(outfit){
+    if(savingLook||modelId!==p.breed)return;
+    const id=modelId;
+    savingLook=true;refreshCloset();
+    try{
+       if(!sameLook(original,outfit))await save({outfits:{[id]:outfit}});
+       if(id===modelId)draft={...outfit}
+    }finally{savingLook=false;refreshCloset()}
+ }
+ async function paintLook(id,revision){
+    await PawArt.prepare(['body','left','right','tail','face','chest'].map(k=>id+'-'+k));
+    if(revision!==paintId)return;
+    const c=fitting.getContext('2d'),pose={body:{x:0,y:0},head:{x:0,y:0},gaze:{x:0,y:0},turn:0,pitch:0,yaw:0,
+       closed:0,ears:[0,0],tail:0,tip:0,breath:0,ready:0,grip:0,paws:[{x:198,y:322},{x:264,y:322}]};
+    c.resetTransform();c.clearRect(0,0,fitting.width,fitting.height);
+    c.translate(280,290);c.scale(p.mirrorMode?-1.78:1.78,1.78);c.translate(-231,-195);
+    c.beginPath();c.ellipse(238,331,90,9,0,0,Math.PI*2);c.fillStyle='#58468930';c.fill();
+    PawArt.rear(c,id,pose);PawArt.front(c,id,pose,draft)
+ }
+ function refreshCloset(){
+    const saved=p.outfits?.[p.breed]||{};
+    if(modelId!==p.breed||!sameLook(saved,original)){
+       modelId=p.breed;original=saved;draft={...saved}
+    }
+    const dirty=!sameLook(draft,saved);
+    modelName.textContent=label(cats.find(cat=>cat.id===modelId));modelName.title=modelName.textContent;
+    status.textContent=savingLook?'保存中':dirty?'试穿中':'当前搭配';
+    for(const {slot,item,tile} of items){
+       tile.setAttribute('aria-pressed',draft[slot]===item);
+       tile.disabled=savingLook
+    }
+    for(const slot of slots)fitting.dataset[slot]=draft[slot]||'';
+    applyLook.disabled=savingLook||!dirty;
+    clearLook.disabled=savingLook||(!dirty&&!Object.keys(saved).length);
+    paintLook(modelId,++paintId).catch(e=>{if(window.__pawTest)window.__pawTest.fail(e);else note('试穿预览不可用')})
+ }
  pages.input.append(title('键盘反馈'),toggle('followKeycaps','全局键位跟随','在其他窗口输入时，猫爪移到对应位置。关闭后只显示轻拍。'),
     toggle('showKeyBubbles','显示按键气泡','关闭气泡后，爪子的位置仍会显示按键。'),toggle('showKeyLabels','显示键帽文字'),
     toggle('showNumpad','数字小键盘'),select('keyboardLayout','键盘布局',{auto:'跟随系统',us:'美式 QWERTY',gb:'英式 QWERTY',es:'西班牙语',ja:'日语',fr:'法式 AZERTY',de:'德式 QWERTZ',ru:'俄语',uk:'乌克兰语',ko:'韩语'}),
-    toggle('mirrorMode','左右镜像'),toggle('reducedMotion','减少动画'),
+    toggle('mirrorMode','左右镜像'),toggle('loafing','随机摸鱼','空闲时猫咪偶尔会自己玩，继续打字就会停下。'),toggle('reducedMotion','减少动画'),
     title('按键音效'),toggle('keyboardSound','键盘音效'),select('keyboardTone','键盘音色',{'mx-blue':'青轴','mx-clear':'白轴',mahjong:'麻将'}),range('keyboardVolume','键盘音量',0,100),
     toggle('mouseSound','鼠标音效'),select('mouseTone','鼠标音色',{crisp:'清脆',g502:'G502'}),range('mouseVolume','鼠标音量',0,100),
     tip('按键只用于当前画面，不记录输入历史。系统标记的密码框会隐藏键位。部分网页或自绘输入框可能没有标记，输入敏感信息前请开启隐私模式。'));
@@ -169,8 +232,16 @@
  let software=await invoke('update_status');
  const fallback=[software.gitee&&'Gitee',software.nas&&'绿联 NAS'].filter(Boolean);
  if(fallback.length)$('updateSources').textContent='优先使用 GitHub，访问失败时依次尝试'+fallback.join('、')+'。每个来源都验证签名、文件大小和 SHA-256。';
- $('version').textContent='PawDesk   v'+software.current;
+ $('version').textContent=software.preview?'PawDesk · 本地试玩':'PawDesk   v'+software.current;
+ if(software.preview){
+    login.disabled=$('autoUpdate').disabled=true;
+    login.closest('.row').querySelector('p').textContent='试玩版不修改登录启动项。';
+    $('autoUpdate').closest('.row').querySelector('p').textContent='试玩版独立保存设置，自动更新已停用。';
+    $('updateSources').textContent='本地试玩版不会下载或覆盖正式版。'
+ }
  function refresh(){
+    PawCloset.set(p.outfits);
+    if(current==='closet')refreshCloset();
     const cat=cats.find(c=>c.id===p.breed)||cats[0];
     $('name').textContent=label(cat);$('name').title=label(cat);
     document.body.classList.toggle('reduce',p.reducedMotion);
@@ -197,7 +268,12 @@
     if(selector)document.querySelector('['+selector+'="'+focus.getAttribute(selector)+'"]')?.focus({preventScroll:true});
     $('times').replaceChildren(...p.autoSwapTimes.map(s=>btn(s+'  ×',()=>save({autoSwapTimes:p.autoSwapTimes.filter(t=>t!==s)}))));
     $('targets').replaceChildren(...p.fullscreenTargets.map(a=>btn(a.name+'  ×',()=>save({fullscreenTargets:p.fullscreenTargets.filter(t=>t.id!==a.id)}))));
-    refreshUpdate(software.current,software.update)
+    refreshUpdate(software.current,software.update);
+    if(software.preview){
+       currentLabel.textContent='PawDesk · 本地试玩';
+       message.textContent='基于 v'+software.current+'，仅供本机体验。';
+       const check=updateActions.querySelector('button');if(check)check.disabled=true
+    }
  }
  const visibilityState=async()=>{
     visibility.setAttribute('aria-checked',!await invoke('pet_hidden'));

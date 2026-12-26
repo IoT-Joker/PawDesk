@@ -279,7 +279,9 @@ fn place(window: &WebviewWindow) -> tauri::Result<()> {
         let area = m.work_area();
         let scale = m.scale_factor();
         // Keep the whole stage visible, including the lower edge of the DJ deck.
-        let x = area.position.x + area.size.width as i32 - (564. * scale).ceil() as i32;
+        // Leave room for the regular pet at its default position.
+        let inset = if cfg!(feature = "preview") { 320. } else { 0. };
+        let x = area.position.x + area.size.width as i32 - ((564. + inset) * scale).ceil() as i32;
         let y = area.position.y + area.size.height as i32 - (480. * scale).ceil() as i32;
         window.set_size(LogicalSize::new(564., 480.))?;
         window.set_position(PhysicalPosition::new(
@@ -375,7 +377,7 @@ fn dispatch(app: &AppHandle, id: &str) {
         return;
     }
     match id {
-        "race" | "guandan" => {
+        "race" | "guandan" | "yarn" | "laser" | "box" | "loaf" => {
             if st.hidden.load(Ordering::Relaxed) {
                 set_pet_hidden(app.clone(), false);
             }
@@ -389,9 +391,13 @@ fn dispatch(app: &AppHandle, id: &str) {
                 let _ = app.emit_to("main", "pet-action", "keyboard-demo");
             }
         }
-        "prefs" | "cats" => {
+        "prefs" | "cats" | "closet" => {
             let handle = app.clone();
-            let page = if id == "cats" { "cats" } else { "general" };
+            let page = match id {
+                "cats" => "cats",
+                "closet" => "closet",
+                _ => "general",
+            };
             // Creating a WebView from the Windows event callback can block the message loop.
             thread::spawn(move || {
                 if let Err(e) = panel(&handle, page) {
@@ -627,7 +633,9 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     } else {
         let a = app.handle().clone();
         thread::spawn(move || meter(a));
-        update::schedule(app.handle().clone());
+        if !cfg!(feature = "preview") {
+            update::schedule(app.handle().clone());
+        }
         if std::env::args().any(|a| a == "--settings") {
             dispatch(app.handle(), "prefs");
         }
@@ -650,6 +658,9 @@ fn run(
     prefs["streamBackground"] = json!("transparent");
     if !smoke {
         prefs["systemLanguage"] = json!(desktop::language());
+    }
+    if cfg!(feature = "preview") {
+        prefs["autoUpdate"] = json!(false);
     }
     if smoke {
         prefs["autoUpdate"] = json!(false);
@@ -724,7 +735,12 @@ fn main() {
         return;
     };
     let smoke = std::env::args().any(|s| s == "--verify");
-    let mut root = dir.join(if smoke { "verification" } else { "runtime" });
+    let runtime = if cfg!(feature = "preview") {
+        "runtime-preview"
+    } else {
+        "runtime"
+    };
+    let mut root = dir.join(if smoke { "verification" } else { runtime });
     if smoke && root.exists() {
         root = dir.join(format!(
             "verification-{}-{}",
@@ -741,7 +757,7 @@ fn main() {
             .write(true)
             .create(true)
             .truncate(false)
-            .open(dir.join("runtime.lock"))
+            .open(root.with_extension("lock"))
         {
             Ok(lock) => {
                 if lock.try_lock().is_err() {
@@ -759,7 +775,7 @@ fn main() {
                         return;
                     }
                 }
-                if updates.before_launch(&dir, &lock) {
+                if !cfg!(feature = "preview") && updates.before_launch(&dir, &lock) {
                     return;
                 }
                 Some(lock)

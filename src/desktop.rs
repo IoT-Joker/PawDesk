@@ -34,7 +34,7 @@ fn launch_state(enabled: bool) -> Value {
 }
 #[tauri::command]
 pub fn autostart_enabled(state: State<Local>) -> Result<Value, String> {
-    if state.smoke {
+    if state.smoke || cfg!(feature = "preview") {
         return Ok(launch_state(false));
     }
     let expected = login_command(&std::env::current_exe().map_err(|e| e.to_string())?)?;
@@ -53,6 +53,9 @@ pub fn set_autostart(
     state: State<Local>,
     enabled: bool,
 ) -> Result<Value, String> {
+    if cfg!(feature = "preview") {
+        return Err("试玩版不修改登录启动项".into());
+    }
     if state.smoke || window.label() != "settings" || !window.is_visible().unwrap_or(false) {
         return Err("请在设置窗口切换登录启动".into());
     }

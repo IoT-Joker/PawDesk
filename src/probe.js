@@ -16,6 +16,7 @@
         q('[data-open="'+tab+'"]').click();
         if(content.scrollWidth>content.clientWidth+1)throw Error('Popup overflow '+tab);
         if(tab==='swap'&&document.querySelectorAll('button[data-cat]').length!==15)throw Error('Popup coats');
+        if(tab==='more'&&(!q('[data-action=loafing]')||!q('[data-action=closet]')))throw Error('Missing play options');
         q('[data-open="home"]').click()
      }
      const dance=q('[data-action="dance"]');
@@ -48,6 +49,8 @@
      const race=side.querySelector('button'),guan=race.nextElementSibling;
      if(race?.dataset.action!=='race'||race.textContent.trim()!=='跑得快'||guan?.dataset.action!=='guandan'||guan.textContent.trim()!=='掼蛋')
        throw Error('Game labels or order');
+     if(!q('[data-action=closet]')||[...side.querySelectorAll('button')].map(el=>el.dataset.action).join()!=='race,guandan,yarn,laser,box,loaf')
+       throw Error('Missing wardrobe or toys');
      const layout={width:innerWidth,collapsed,footer:document.querySelector('footer').textContent,scale:slider.value};
      if(window.__checkGuandan){
        await report('guandan',{...layout,placed:true,label:guan.textContent.trim()});guan.click();return
@@ -71,10 +74,23 @@
        q('#dancing').click();
        await until(()=>q('#dancing').getAttribute('aria-pressed')===value);
      }
-     for(const target of ['general','input','desktop','timer','update','cats']){
+     for(const target of ['general','input','desktop','timer','update','cats','closet']){
         q('#nav-'+target).click();await wait(65);
         if(q('#'+target).hidden || q('#pages').scrollWidth>q('#pages').clientWidth+1)throw Error('Page overflow '+target)
      }
+     const fitting=q('#closet-preview'),save=q('#closet-save'),clear=q('#closet-clear');
+     const settings=async()=>(await window.__TAURI__.core.invoke('get_settings_state')).settings;
+     for(const id of ['beret','round','bow'])q('[data-wear="'+id+'"]').click();
+     await wait(250);
+     if(fitting.dataset.head!=='beret'||fitting.dataset.neck!=='bow'||fitting.dataset.eyes!=='round'||Object.keys((await settings()).outfits).length)
+       throw Error('Invalid fitting or unsaved changes persisted');
+     await report('outfit',{...fitting.dataset},fitting.toDataURL().split(',')[1]);
+     save.click();await until(()=>save.disabled&&!clear.disabled);
+     const saved=await settings(),look=saved.outfits[saved.breed];
+     if(look?.head!=='beret'||look.eyes!=='round'||look.neck!=='bow')throw Error('Outfit not saved');
+     clear.click();await until(()=>!fitting.dataset.head&&clear.disabled);
+     if((await settings()).outfits[saved.breed])throw Error('Outfit not removed');
+     q('#nav-cats').click();
      const key=q('#followKeycaps');key.click();await until(()=>key.getAttribute('aria-checked')==='false');key.click();
      await until(()=>key.getAttribute('aria-checked')==='true');
      q('[data-star="wangcai"]').click();
@@ -82,7 +98,7 @@
      q('[data-pick="wangcai"]').click();
      await until(()=>q('[data-pick="wangcai"]').getAttribute('aria-pressed')==='true');
      if(!q('[data-check]')||q('#autoUpdate').getAttribute('aria-checked')!=='false')throw Error('Expected isolated update control');
-     await report('panel',{count,pages:6,toggle:true,starred:true,selected:'wangcai',checkButton:true});
+     await report('panel',{count,pages:7,wardrobe:true,toggle:true,starred:true,selected:'wangcai',checkButton:true});
      return
    }
    const canvas=document.querySelector('#pet');
@@ -108,6 +124,7 @@
    if(!status.update.dismissed||status.update.state!=='ready')throw Error('Lost pending update');
    await report('dismissed',status.update);
    await wait(25500);
+   if(!test.sawAuto)throw Error('Idle surprise never played');
    await until(()=>test.pose.resting);
    const at=performance.now(),frames=test.paints;
    await wait(2100);
@@ -218,6 +235,37 @@
    if(model.state.hand.join()!==remaining||model.state.turn!==0)throw Error('Hard replies changed player hand or turn');
    await shot('guandan-hard',()=>model.ready&&model.progress===1,100);
    await tap('close');await until(()=>!test.table);
-   await shot('guandan-closed',p=>p.mode==='desk'&&!p.dancing,50)
+   await shot('guandan-closed',p=>p.mode==='desk'&&!p.dancing,50);
+   const seen=new Set();
+   for(const phase of ['first','second','third']){
+     await until(()=>test.pose.loaf);
+     const k=test.pose.loaf;seen.add(k);
+     await shot('loaf-'+phase,p=>p.loaf===k,({phone:2880,fish:2200,key:2300})[k]);
+     await until(()=>test.pose.press.includes(43)&&!test.pose.loaf);
+     await report('caught-'+phase,{k})
+   }
+   if(seen.size!==3)throw Error('Repeated manual idle animation');
+   await until(()=>test.toy?.kind==='yarn');
+   const bar=document.querySelector('#toys');
+   const send=(type,x,y)=>canvas.dispatchEvent(new PointerEvent('pointer'+type,{
+     pointerId:17,button:0,bubbles:true,clientX:230+(x-230)*.84*test.pose.zoom,clientY:405+(y-405)*.84*test.pose.zoom
+   }));
+   const choose=key=>bar.querySelector('[data-toy='+key+']').click();
+   for(const [zoom,name] of [[1,'yarn'],[.4,'yarn-small'],[1.4,'yarn-large'],[1,'yarn-return']]){
+     await until(()=>test.pose.zoom===zoom);
+     const bounds=bar.getBoundingClientRect();
+     if(!bounds.width||bounds.left<0||bounds.top<0||bounds.right>innerWidth||bounds.bottom>innerHeight)
+       throw Error('Toy controls clipped at '+zoom);
+     const r=test.toy.regions()[0];
+     send('down',r.x+r.width/2,r.y+r.height/2);send('move',132,253);
+     await shot(name,p=>p.toy==='yarn'&&Math.hypot(p.ball.x-132,p.ball.y-253)<4,110);
+     send('move',155,274);send('up',168,285);
+     await until(()=>Math.abs(test.pose.ball.x-132)>20)
+   }
+   choose('laser');await shot('laser',p=>p.toy==='laser',940);
+   choose('box');await until(()=>test.pose.toy==='box');
+   send('down',230,330);send('up',230,330);
+   await shot('box',p=>p.toy==='box',980);
+   choose('close');await shot('play-closed',p=>!p.toy&&p.mode==='desk'&&bar.hidden,120)
  })().catch(fail)})
 })();

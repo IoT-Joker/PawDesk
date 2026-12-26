@@ -76,6 +76,34 @@ output{width:44px;text-align:right;font-weight:600;color:var(--purple);font-vari
 .star svg,#onlyFav svg{width:16px}
 .star[aria-pressed=true] svg,#onlyFav[aria-pressed=true] svg{color:#a55914;fill:#ffbd5f}
 #onlyFav[aria-pressed=true]{color:#844718;background:#fff0d4}
+.wardrobe{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:22px}
+.fitting{display:flex;flex-direction:column;align-items:center;justify-content:space-between;border:1px solid #e3ddf5;border-radius:20px;background:radial-gradient(ellipse at 50% 43%,#fff6df 0%,#fff6df 40%,transparent 40.5%),linear-gradient(156deg,#f2edff,#e4dcfa);padding:18px 12px 12px;position:relative;overflow:hidden}
+.fitting:before,.fitting:after{content:"";height:21px;width:17px;clip-path:polygon(50% 0,64% 39%,100% 50%,64% 62%,50% 100%,36% 62%,0 50%,36% 39%);background:#ffc573;position:absolute;left:14%;top:27%}
+.fitting:after{left:auto;right:13%;top:46%;background:#a592e7;transform:scale(.74)}
+.fitting-caption{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;padding-inline:5px}
+.fitting h3{font-size:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fitting-caption span{flex:none;font-weight:600;font-size:12px;background:#ffffffc4;color:#654ba6;padding:4px 10px;border-radius:18px}
+#closet-preview{width:100%;max-width:278px;height:auto;position:relative}
+.fitting .actions{margin:0;width:100%;gap:6px;flex-wrap:nowrap}
+.fitting button{flex:1;font-size:13px;padding-inline:4px;min-width:0;white-space:nowrap}
+.fitting .ghost{background:#ffffffba;color:#534875;border-color:transparent}
+.fitting .ghost:hover{background:white}
+.rack h2{margin:15px 0 8px;font-size:14px}
+.rack h2:first-child{margin-top:0}
+.wear-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
+.accessory{position:relative;flex-direction:column;font-size:13px;font-weight:500;gap:4px;min-width:0;padding:9px 3px 8px;border-radius:15px}
+.accessory canvas{width:90px;max-width:90%;height:auto;pointer-events:none}
+.accessory svg{display:none;position:absolute;right:5px;top:5px;width:16px;height:16px;border-radius:50%;background:var(--purple);color:white;padding:2px;stroke-width:3}
+.accessory[aria-pressed=true]{color:var(--purple);font-weight:700;background:#f1eeff;border-color:var(--purple);box-shadow:inset 0 0 0 .5px var(--purple)}
+.accessory[aria-pressed=true] svg{display:block}
+.closet-hint{margin-top:12px;display:flex;align-items:center;justify-content:space-between;gap:10px}
+.closet-hint button{padding:4px 10px;color:var(--purple);font-size:13px;flex:none}
+@media(max-width:840px){
+ .wardrobe{gap:14px}.fitting{padding:13px 8px 9px}.wear-grid{gap:6px}.accessory{font-size:12px}
+}
+@media(max-height:560px){
+ #logo{padding-block:12px}nav{gap:2px}nav button{min-height:36px}
+}
 .chips:empty{display:none}
 .chips button{background:var(--soft);color:#47399a;overflow-wrap:anywhere;font-size:13px}
 .note{padding:14px 16px;border-radius:13px;color:#60577a;background:#eeeaf9;line-height:1.65;font-size:13px;margin-top:15px}

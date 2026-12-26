@@ -51,7 +51,7 @@ pub fn defaults() -> Value {
         "keyboardTone": "mx-blue", "mouseTone": "crisp",
         "keyboardVolume": 65, "mouseVolume": 65,
 
-        "breed": "black", "breedNames": {}, "favoriteBreeds": [],
+        "breed": "black", "breedNames": {}, "favoriteBreeds": [], "outfits": {},
         "handoverAnimation": true, "handoverSound": false,
         "autoSwap": false, "autoSwapMinutes": 30,
         "autoSwapTimes": [], "autoSwapFavoritesOnly": false,
@@ -60,7 +60,7 @@ pub fn defaults() -> Value {
         "followKeycaps": false, "privacyMode": false, "paused": false, "dancing": false, "clickThrough": false,
         "hoverFade": false, "hoverOpacity": 35,
         "streamBackground": "transparent", "alwaysOnTop": true,
-        "reducedMotion": false,
+        "reducedMotion": false, "loafing": true,
         "hideInFullscreen": true, "fullscreenTargets": []
     })
 }
@@ -104,6 +104,32 @@ fn names(old: &Value, patch: &Value) -> Result<Value, String> {
     Ok(Value::Object(result))
 }
 
+// A patch replaces one cat's complete outfit. An empty outfit removes its entry.
+fn outfits(old: &Value, patch: &Value) -> Result<Value, String> {
+    let mut result = old.as_object().ok_or("无效的衣柜")?.clone();
+    for (breed, value) in patch.as_object().ok_or("无效的衣柜")? {
+        let items = value.as_object().ok_or("无效的搭配")?;
+        if !BREEDS.contains(&breed.as_str())
+            || !items.iter().all(|(slot, item)| {
+                matches!(
+                    (slot.as_str(), item.as_str()),
+                    ("head", Some("beret" | "crown" | "chick"))
+                        | ("eyes", Some("round" | "shades" | "heart"))
+                        | ("neck", Some("bow" | "bell" | "sailor"))
+                )
+            })
+        {
+            return Err("猫咪或配饰不存在".into());
+        }
+        if items.is_empty() {
+            result.remove(breed);
+        } else {
+            result.insert(breed.clone(), value.clone());
+        }
+    }
+    Ok(Value::Object(result))
+}
+
 fn clock_time(s: &str) -> bool {
     matches!(
         s.as_bytes(),
@@ -133,6 +159,10 @@ fn valid_targets(v: &Value) -> bool {
 fn apply(settings: &mut Value, key: &str, value: &Value) -> Result<(), String> {
     let text = value.as_str().unwrap_or_default();
     let is_valid = match key {
+        "outfits" => {
+            settings[key] = outfits(&settings[key], value)?;
+            return Ok(());
+        }
         "breedNames" => {
             settings[key] = names(&settings[key], value)?;
             return Ok(());
@@ -192,6 +222,7 @@ fn apply(settings: &mut Value, key: &str, value: &Value) -> Result<(), String> {
         | "privacyMode"
         | "paused"
         | "dancing"
+        | "loafing"
         | "clickThrough"
         | "hoverFade"
         | "alwaysOnTop"
@@ -324,11 +355,45 @@ mod tests {
     }
 
     #[test]
+    fn outfits_are_independent_and_invalid_patches_are_atomic() {
+        let mut p = defaults();
+        assert_eq!(p["loafing"], true);
+        assert!(apply(&mut p, "loafing", &json!(1)).is_err());
+        apply(&mut p, "loafing", &json!(false)).unwrap();
+        let look = json!({"head":"beret","eyes":"round","neck":"bow"});
+        for breed in BREEDS {
+            apply(&mut p, "outfits", &json!({(breed):look})).unwrap();
+        }
+        let old = p.clone();
+        for bad in [
+            json!({"black":{},"siamese":{"neck":"crown"}}),
+            json!({"unknown":{}}),
+            json!({"black":{"head":"other"}}),
+            json!({"black":{"tail":"bell"}}),
+            json!({"black":null}),
+        ] {
+            assert!(apply(&mut p, "outfits", &bad).is_err());
+            assert_eq!(p, old);
+        }
+        apply(&mut p, "outfits", &json!({"siamese":{"eyes":"heart"}})).unwrap();
+        assert_eq!(p["outfits"]["siamese"], json!({"eyes":"heart"}));
+        apply(&mut p, "outfits", &json!({"black":{}})).unwrap();
+        assert!(p["outfits"].get("black").is_none());
+        assert_eq!(p["outfits"]["wangcai"], look);
+    }
+
+    #[test]
     fn validated_settings_roundtrip() {
         let path = std::env::temp_dir().join(format!("pawdesk-test-{}.json", std::process::id()));
         fs::File::create_new(&path).unwrap();
         let original = update(&defaults(), &json!({"breed":"huangzongzi"}), &path).unwrap();
-        let saved = update(&original, &json!({"scale":0.65}), &path).unwrap();
+        let saved = update(
+            &original,
+            &json!({"scale":0.65,"outfits":{"huangzongzi":{"head":"chick","neck":"bell"}}}),
+            &path,
+        )
+        .unwrap();
+        assert_eq!(load(&path), saved);
         for bad in [
             json!({"breed":"black","scale":8}),
             json!({"autostart":true}),

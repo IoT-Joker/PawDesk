@@ -28,7 +28,12 @@ pub fn name(p: &Value, breed: &str) -> String {
 }
 pub fn title(p: &Value) -> String {
     format!(
-        "PawDesk · {}",
+        "PawDesk{} · {}",
+        if cfg!(feature = "preview") {
+            " 试玩"
+        } else {
+            ""
+        },
         name(p, p["breed"].as_str().unwrap_or("black"))
     )
 }
@@ -79,12 +84,18 @@ pub fn popup(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     let games = SubmenuBuilder::with_id(app, "games", t("games"))
         .text("race", t("race"))
         .text("guandan", t("guandan"))
+        .separator()
+        .text("yarn", t("yarn"))
+        .text("laser", t("laser"))
+        .text("box", t("box"))
+        .text("loaf", t("loaf"))
         .build()?;
     let mut builder = MenuBuilder::new(app)
         .item(&cats)
         .item(&modes)
         .item(&check("dance", t("dance"), p["dancing"] == true)?)
         .item(&games)
+        .text("closet", t("closet"))
         .separator();
     for (id, setting) in TOGGLES {
         builder = builder.item(&check(id, t(id), p[setting] == true)?);
@@ -108,7 +119,8 @@ pub fn popup(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         .build()
 }
 
-const TOGGLES: [(&str, &str); 6] = [
+const TOGGLES: [(&str, &str); 7] = [
+    ("loafing", "loafing"),
     ("rest", "paused"),
     ("privacy", "privacyMode"),
     ("through", "clickThrough"),

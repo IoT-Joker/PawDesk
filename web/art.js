@@ -65,7 +65,7 @@
     if(!img.width)return false;
     c.drawImage(img,...images[key].rect);return true
   }
-  function face(c,id,pose='face',dx=0,dy=0,ears=null,closed=0,expression=null){
+  function face(c,id,pose='face',dx=0,dy=0,ears=null,closed=0,expression=null,outfit){
     const key=id+'-'+pose;
     const im=expression||loaded.get(key)?.image;
     if(!im?.width)return;
@@ -86,14 +86,17 @@
       if(shine){c.fillStyle='#faf9f4';c.beginPath();c.arc(dx-1.8,dy-5.8,1.5,0,2*Math.PI);c.fill()}
       c.restore();
     }
+    // Apply the same head transform to the accessories, including dance rolls.
+    globalThis.PawCloset?.draw(c,id,images[key],outfit)
   }
   async function portrait(canvas,cat){
     canvas.dataset.cat=cat.id;
     await load(cat.id+'-face');
     if(canvas.dataset.cat!==cat.id)return;
     const c=canvas.getContext('2d');c.resetTransform();c.clearRect(0,0,canvas.width,canvas.height);
-    const factor=Math.min(canvas.width/152,canvas.height/129);
-    c.translate(canvas.width/2,canvas.height*.5);c.scale(factor,factor);c.translate(-231,-123);face(c,cat.id)
+    const necklace=globalThis.PawCloset?.get(cat.id)?.neck;
+    const factor=Math.min(canvas.width/152,canvas.height/(necklace?162:129));
+    c.translate(canvas.width/2,canvas.height*.5);c.scale(factor,factor);c.translate(-231,necklace?-139:-123);face(c,cat.id)
   }
   // The paws and shoulders use stage coordinates. Bend the upper arm through
   // a quadratic arc; keep the paw at native size even for very short reaches.
@@ -171,7 +174,7 @@
     c.save();c.translate(284,288);c.rotate(p.tail*.014+p.tip*.006);c.translate(-284,-288);
     sprite(c,id+'-tail');c.restore();torso(c,id+'-body',p)
   }
-  function front(c,id,p){
+  function front(c,id,p,outfit){
     limb(c,id,0,p);limb(c,id,1,p);
     torso(c,id+'-chest',p);
     const look=p.yaw<-.165?'leftlook':p.yaw>.165?'rightlook':'face';
@@ -179,7 +182,7 @@
     c.save();
     c.translate(p.head.x+1.35*p.turn,p.head.y+.65*p.gaze.y+p.breath);
     c.translate(231,126);c.rotate(p.yaw*.055);c.translate(-231,-126);
-    face(c,id,pose,p.gaze.x,p.gaze.y,p.ears,p.closed);
+    face(c,id,pose,p.gaze.x,p.gaze.y,p.ears,p.closed,null,outfit);
     c.restore()
   }
   window.PawArt={cats,prepare,prepareCat,trim,sprite,face,portrait,rear,front,torso};

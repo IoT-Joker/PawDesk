@@ -62,7 +62,7 @@ pub fn hits(regions: &Value, x: f64, y: f64, through: bool) -> bool {
         // A table opened from the tray stays clickable even when the user
         // normally lets clicks pass through the pet. Never change that setting.
         let kind = r["kind"].as_str().unwrap_or_default();
-        if through && !matches!(kind, "table" | "hand" | "felt" | "update") {
+        if through && !matches!(kind, "table" | "hand" | "felt" | "update" | "toy") {
             return false;
         }
         let [Some(rx), Some(ry), Some(w), Some(h)] =
@@ -229,6 +229,16 @@ mod tests {
             assert!(hits(&r, 200., 429., through));
             assert!(!hits(&r, 200., 465., through));
         }
+    }
+    #[test]
+    fn active_toy_keeps_only_its_controls_clickable_in_pass_through_mode() {
+        let regions = json!([
+            {"kind":"toy","x":120,"y":240,"width":50,"height":50},
+            {"kind":"ellipse","x":200,"y":140,"width":70,"height":70}
+        ]);
+        assert!(hits(&regions, 145., 265., true));
+        assert!(!hits(&regions, 235., 175., true));
+        assert!(!hits(&regions, 50., 260., false));
     }
     #[test]
     fn update_prompt_is_interactive_even_with_click_through() {

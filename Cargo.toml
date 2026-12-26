@@ -6,6 +6,9 @@ publish = false
 description = "PawDesk — an interactive Windows desktop companion"
 build = "build.rs"
 
+[features]
+preview = []
+
 [dependencies]
 tauri = { version = "2", features = ["tray-icon", "custom-protocol"] }
 webview2-com = "0.39"

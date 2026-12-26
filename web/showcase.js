@@ -23,7 +23,7 @@
      const board='board-'+lang+(p.showNumpad?'-pad':'');
      const key=board+(!p.showKeyLabels?'-plain':p.mirrorMode?'-mirror':'');
      const keyboard=PawLayers.images[key]?key:'board-gb'+(p.showNumpad?'-pad':'')+'-plain';
-     const hash=[id,mode,style,active,p.reducedMotion,keyboard,p.mirrorMode].join();
+     const hash=[id,mode,style,active,p.reducedMotion,keyboard,p.mirrorMode,JSON.stringify(p.outfits?.[id])].join();
      if(hash===last)return;
      const seq=++revision;last=hash;
      const pad='pad-'+style;

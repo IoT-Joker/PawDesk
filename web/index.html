@@ -12,10 +12,13 @@
  #upgrade button:first-child{color:white;background:#6652c6}
  #upgrade button:hover{filter:brightness(.92)}
  </style>
- <script defer src="layers.js"></script><script defer src="vectors.js"></script><script defer src="art.js"></script><script defer src="tracks.js"></script><script defer src="motion.js"></script><script defer src="clock.js"></script>
+ <link rel="stylesheet" href="play.css">
+ <script defer src="layers.js"></script><script defer src="vectors.js"></script><script defer src="closet.js"></script><script defer src="art.js"></script><script defer src="tracks.js"></script><script defer src="motion.js"></script><script defer src="clock.js"></script>
+ <script defer src="ui.js"></script><script defer src="loaf.js"></script><script defer src="toys.js"></script><script defer src="play.js"></script>
  <script defer src="bubbles.js"></script><script defer src="dance.js"></script><script defer src="pet.js"></script>
 </head>
 <body><canvas id="pet" aria-label="PawDesk 猫爪桌面"></canvas>
+<div id="toys" role="group" aria-label="猫咪玩具" hidden></div>
 <aside id="upgrade" role="group" aria-live="polite" aria-label="桌宠更新" hidden>
  <span></span><small></small><div><button type="button" title="立即重启桌宠并安装">是</button><button type="button" title="收起提示，稍后更新">否</button></div>
 </aside></body>

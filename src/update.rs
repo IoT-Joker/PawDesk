@@ -567,7 +567,7 @@ fn start(app: AppHandle) {
 }
 #[tauri::command]
 pub fn check_update(app: AppHandle, window: WebviewWindow) {
-    if window.label() == "settings" {
+    if !cfg!(feature = "preview") && window.label() == "settings" {
         start(app)
     }
 }
@@ -578,7 +578,7 @@ pub fn cancel_update(state: State<Local>) {
 #[tauri::command]
 pub fn update_status(state: State<Local>) -> Value {
     let status = state.updates.status.lock().unwrap().clone();
-    json!({"current":CURRENT,"update":status,"nas":nas::enabled(),"gitee":gitee().is_some()})
+    json!({"current":CURRENT,"update":status,"preview":cfg!(feature="preview"),"nas":nas::enabled(),"gitee":gitee().is_some()})
 }
 #[tauri::command]
 pub fn dismiss_update(

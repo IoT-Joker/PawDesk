@@ -190,8 +190,13 @@ pub fn run(app: AppHandle) {
             let menu = popup(&app).map_err(|e| e.to_string())?;
             let games = menu.get("games").ok_or("Missing native games menu")?;
             let games = games.as_submenu().ok_or("Expected a games submenu")?;
-            if games.get("race").is_none() || games.get("guandan").is_none() {
-                return Err("Missing native card action".into());
+            if ["race", "guandan", "yarn", "laser", "box", "loaf"]
+                .iter()
+                .any(|id| games.get(*id).is_none())
+                || menu.get("closet").is_none()
+                || menu.get("loafing").is_none()
+            {
+                return Err("Missing native game or wardrobe action".into());
             }
             let original = state.prefs().clone();
             let position = main.outer_position().map_err(|e| e.to_string())?;
@@ -227,6 +232,35 @@ pub fn run(app: AppHandle) {
                 || *state.prefs() != original
             {
                 return Err("Pet or preferences changed after card games".into());
+            }
+            for phase in ["first", "second", "third"] {
+                state.test_step.store(0, Ordering::Relaxed);
+                thread::sleep(Duration::from_millis(220));
+                dispatch(&app, "loaf");
+                check(&format!("main-loaf-{phase}"))?;
+                state.test_step.store(1, Ordering::Relaxed);
+                check(&format!("main-caught-{phase}"))?;
+            }
+            state.test_step.store(0, Ordering::Relaxed);
+            dispatch(&app, "yarn");
+            check("main-yarn")?;
+            for (zoom, phase) in [
+                (0.4, "main-yarn-small"),
+                (1.4, "main-yarn-large"),
+                (1.0, "main-yarn-return"),
+            ] {
+                app.emit_to("main", "quick-scale", zoom)
+                    .map_err(|e| e.to_string())?;
+                check(phase)?;
+            }
+            for phase in ["main-laser", "main-box", "main-play-closed"] {
+                check(phase)?;
+            }
+            if *state.prefs() != original
+                || main.inner_size().ok() != Some(size)
+                || main.outer_position().ok() != Some(position)
+            {
+                return Err("Play changed pet size, position or preferences".into());
             }
             Ok(())
         })();
