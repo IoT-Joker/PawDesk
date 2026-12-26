@@ -1,5 +1,5 @@
 'use strict';
-// Keep automatic surprises and on-demand previews on separate shuffle cycles.
+// At most one surprise per idle period. Shuffle all three before repeating.
 (()=>{
  const toys={yarn:['毛线球','拖住毛线球，甩出去'],laser:['激光笔','在猫咪周围移动鼠标'],box:['纸箱诱惑','轻点纸箱，看看谁在里面']};
  class Breaks{

@@ -16,7 +16,7 @@
         q('[data-open="'+tab+'"]').click();
         if(content.scrollWidth>content.clientWidth+1)throw Error('Popup overflow '+tab);
         if(tab==='swap'&&document.querySelectorAll('button[data-cat]').length!==15)throw Error('Popup coats');
-        if(tab==='more'&&(!q('[data-action=loafing]')||!q('[data-action=closet]')))throw Error('Missing play options');
+        if(tab==='more'&&(!q('[data-action=closet]')||q('[data-action=loafing],[data-action=loaf]')))throw Error('Unexpected play options');
         q('[data-open="home"]').click()
      }
      const dance=q('[data-action="dance"]');
@@ -49,7 +49,8 @@
      const race=side.querySelector('button'),guan=race.nextElementSibling;
      if(race?.dataset.action!=='race'||race.textContent.trim()!=='跑得快'||guan?.dataset.action!=='guandan'||guan.textContent.trim()!=='掼蛋')
        throw Error('Game labels or order');
-     if(!q('[data-action=closet]')||[...side.querySelectorAll('button')].map(el=>el.dataset.action).join()!=='race,guandan,yarn,laser,box,loaf')
+     if(!q('[data-action=closet]')||q('[data-action=loafing],[data-action=loaf]')||
+        [...side.querySelectorAll('button')].map(el=>el.dataset.action).join()!=='race,guandan,yarn,laser,box')
        throw Error('Missing wardrobe or toys');
      const layout={width:innerWidth,collapsed,footer:document.querySelector('footer').textContent,scale:slider.value};
      if(window.__checkGuandan){
@@ -90,6 +91,13 @@
      if(look?.head!=='beret'||look.eyes!=='round'||look.neck!=='bow')throw Error('Outfit not saved');
      clear.click();await until(()=>!fitting.dataset.head&&clear.disabled);
      if((await settings()).outfits[saved.breed])throw Error('Outfit not removed');
+     q('#nav-input').click();
+     const idle=q('#input #loafing');
+     if(idle?.getAttribute('aria-checked')!=='true')throw Error('Missing automatic idle setting');
+     for(const enabled of [false,true]){
+       idle.click();await until(()=>idle.getAttribute('aria-checked')===String(enabled));
+       if((await settings()).loafing!==enabled)throw Error('Idle setting not saved')
+     }
      q('#nav-cats').click();
      const key=q('#followKeycaps');key.click();await until(()=>key.getAttribute('aria-checked')==='false');key.click();
      await until(()=>key.getAttribute('aria-checked')==='true');
@@ -98,7 +106,7 @@
      q('[data-pick="wangcai"]').click();
      await until(()=>q('[data-pick="wangcai"]').getAttribute('aria-pressed')==='true');
      if(!q('[data-check]')||q('#autoUpdate').getAttribute('aria-checked')!=='false')throw Error('Expected isolated update control');
-     await report('panel',{count,pages:7,wardrobe:true,toggle:true,starred:true,selected:'wangcai',checkButton:true});
+     await report('panel',{count,pages:7,wardrobe:true,idleToggle:true,toggle:true,starred:true,selected:'wangcai',checkButton:true});
      return
    }
    const canvas=document.querySelector('#pet');
@@ -124,7 +132,8 @@
    if(!status.update.dismissed||status.update.state!=='ready')throw Error('Lost pending update');
    await report('dismissed',status.update);
    await wait(25500);
-   if(!test.sawAuto)throw Error('Idle surprise never played');
+   if(!test.breaks.last)throw Error('Idle surprise never played');
+   await report('automatic',{kind:test.breaks.last,startedMs:test.breaks.usedAt});
    await until(()=>test.pose.resting);
    const at=performance.now(),frames=test.paints;
    await wait(2100);
@@ -236,15 +245,18 @@
    await shot('guandan-hard',()=>model.ready&&model.progress===1,100);
    await tap('close');await until(()=>!test.table);
    await shot('guandan-closed',p=>p.mode==='desk'&&!p.dancing,50);
-   const seen=new Set();
+   // Startup exercised the real idle delay. Shorten only the timers for
+   // three more idle periods, using the same scheduler and input gate.
+   const seen=new Set();test.breaks.bag=[];
    for(const phase of ['first','second','third']){
+     test.breaks.cooldown=0;test.breaks.wait=750;
      await until(()=>test.pose.loaf);
      const k=test.pose.loaf;seen.add(k);
      await shot('loaf-'+phase,p=>p.loaf===k,({phone:2880,fish:2200,key:2300})[k]);
      await until(()=>test.pose.press.includes(43)&&!test.pose.loaf);
      await report('caught-'+phase,{k})
    }
-   if(seen.size!==3)throw Error('Repeated manual idle animation');
+   if(seen.size!==3)throw Error('Repeated automatic idle animation');
    await until(()=>test.toy?.kind==='yarn');
    const bar=document.querySelector('#toys');
    const send=(type,x,y)=>canvas.dispatchEvent(new PointerEvent('pointer'+type,{

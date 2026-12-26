@@ -88,7 +88,6 @@ pub fn popup(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         .text("yarn", t("yarn"))
         .text("laser", t("laser"))
         .text("box", t("box"))
-        .text("loaf", t("loaf"))
         .build()?;
     let mut builder = MenuBuilder::new(app)
         .item(&cats)
@@ -119,8 +118,7 @@ pub fn popup(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         .build()
 }
 
-const TOGGLES: [(&str, &str); 7] = [
-    ("loafing", "loafing"),
+const TOGGLES: [(&str, &str); 6] = [
     ("rest", "paused"),
     ("privacy", "privacyMode"),
     ("through", "clickThrough"),

@@ -190,13 +190,14 @@ pub fn run(app: AppHandle) {
             let menu = popup(&app).map_err(|e| e.to_string())?;
             let games = menu.get("games").ok_or("Missing native games menu")?;
             let games = games.as_submenu().ok_or("Expected a games submenu")?;
-            if ["race", "guandan", "yarn", "laser", "box", "loaf"]
+            if ["race", "guandan", "yarn", "laser", "box"]
                 .iter()
                 .any(|id| games.get(*id).is_none())
                 || menu.get("closet").is_none()
-                || menu.get("loafing").is_none()
+                || games.get("loaf").is_some()
+                || menu.get("loafing").is_some()
             {
-                return Err("Missing native game or wardrobe action".into());
+                return Err("Unexpected native game or wardrobe actions".into());
             }
             let original = state.prefs().clone();
             let position = main.outer_position().map_err(|e| e.to_string())?;
@@ -235,8 +236,6 @@ pub fn run(app: AppHandle) {
             }
             for phase in ["first", "second", "third"] {
                 state.test_step.store(0, Ordering::Relaxed);
-                thread::sleep(Duration::from_millis(220));
-                dispatch(&app, "loaf");
                 check(&format!("main-loaf-{phase}"))?;
                 state.test_step.store(1, Ordering::Relaxed);
                 check(&format!("main-caught-{phase}"))?;

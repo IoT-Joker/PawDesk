@@ -56,7 +56,7 @@
      if(focus)side.querySelector('button').focus({preventScroll:true})
    }).catch(()=>choose('native'))
  }
- for(const [id,label] of [['race','跑得快'],['guandan','掼蛋'],['yarn','毛线球'],['laser','激光笔'],['box','纸箱诱惑'],['loaf','摸鱼一下']]){
+ for(const [id,label] of [['race','跑得快'],['guandan','掼蛋'],['yarn','毛线球'],['laser','激光笔'],['box','纸箱诱惑']]){
    if(id==='yarn')side.append(make('hr',''));
    const el=action(id,id,label);el.setAttribute('role','menuitem');side.append(el)
  }
@@ -117,7 +117,7 @@
        action('hide',hidden?'show':'hide',hidden?'显示':'隐藏'),action('exit','exit','退出')))
  }
  function more(){
-   root.append(action('closet','closet','猫咪衣柜'),toggle('loafing','loaf','随机摸鱼',p.loafing),
+   root.append(action('closet','closet','猫咪衣柜'),
      toggle('privacy','privacy','隐私模式',p.privacyMode),
      toggle('through','through','鼠标穿透',p.clickThrough),
      toggle('mirror','mirror','左右镜像',p.mirrorMode),

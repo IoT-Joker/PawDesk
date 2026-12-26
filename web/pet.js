@@ -25,8 +25,8 @@
  }
  let controller=new Pad(),music=new Mixer(),transition=null;
  let table=null,tablePointer=null,requested=null;
- const breaks=new PawPlay.Breaks(),manualBreaks=new PawPlay.Breaks(),toys=PawPlay.bar(selectToy);
- let toy=null,toyPointer=null,loaf=null,allowInterrupt=0;
+ const breaks=new PawPlay.Breaks(),toys=PawPlay.bar(selectToy);
+ let toy=null,toyPointer=null,loaf=null;
  const localPoint=({x,y})=>({x:230+(x-230)/(sign()*scale()),y:405+(y-405)/scale()});
  function releaseToy(){
     const pointer=toyPointer;toyPointer=null;
@@ -45,19 +45,6 @@
     drag=swap=transition=loaf=dancePose=null;hover=false;
     toy=PawToys.create(kind);toy.kind=kind;toys.show(kind);
     desk.lastAction=performance.now();fit()
- }
- function startLoaf(now,manual){
-    if(manual){
-       closeTable();endPlay();endDemo();reset();rest(false);
-       drag=swap=transition=dancePose=null;desk.lastAction=now;
-       prepare([board().name,...mouseKeys]).then(wake)
-    }
-    loaf=PawLoaf.create((manual?manualBreaks:breaks).pick(now));
-    if(manual)breaks.cooldown=Math.max(breaks.cooldown,manualBreaks.cooldown);
-    else if(window.__pawTest)window.__pawTest.sawAuto=true;
-    // The click that selected the action can still be in the input queue.
-    allowInterrupt=manual?now+420:now;
-    wake()
  }
  const tableScripts=new Map();
  function loadTableScript(file){
@@ -251,7 +238,7 @@
     if(loaf){
        const activity=data.buttons?.length||data.pulses?.length||
          Math.hypot(data.cursor?.x-prior.cursor?.x,data.cursor?.y-prior.cursor?.y)>2;
-       if(data.typingActive||data.capLights?.length||(activity&&performance.now()>allowInterrupt))loaf.interrupt()
+       if(data.typingActive||data.capLights?.length||activity)loaf.interrupt()
     }
     if(table||hidden||prefs.workMode!=='desk')return;
     const next=demo?[...localKeys]:prefs.followKeycaps?data.capLights||[]:[];
@@ -470,8 +457,9 @@
     if(dancing||table||toy)desk.lastAction=now;
     let p=desk.tick(now,dt,prefs,board());
     if(!toy&&!loaf&&!table&&!requested&&!swap&&!transition&&!demo&&!drag&&!hover&&mode==='desk'&&
-       prefs.loafing&&!prefs.dancing&&!prefs.reducedMotion&&!blocked()&&breaks.due(now,desk.lastAction))
-       startLoaf(now,false);
+       prefs.loafing&&!prefs.dancing&&!prefs.reducedMotion&&!blocked()&&breaks.due(now,desk.lastAction)){
+       loaf=PawLoaf.create(breaks.pick(now));
+    }
     if(loaf){
        loaf.step(dt,p);
        if(loaf.done)loaf=null
@@ -531,7 +519,7 @@
     rest(delay>0&&desk.p.sleep&&now-desk.lastAction>26200);
     const test=window.__pawTest;
     if(test){
-       test.table=table;test.toy=toy;test.loaf=loaf;
+       test.table=table;test.toy=toy;test.breaks=breaks;
        test.paints=(test.paints||0)+1;
        if(test.wakeAt!==undefined&&test.wakeMs===undefined&&desk.down.size)test.wakeMs=performance.now()-test.wakeAt;
        test.pose={resting,delay,press:[...desk.down.keys()],mode,cat,blocked:frame.systemPrivacy,
@@ -619,7 +607,6 @@
    listen('pet-dpi-changed',()=>{if(table&&prefs.scale>1)stageScale=0;fit()}),
    listen('pet-action',({payload:a})=>{
       if(Object.hasOwn(PawPlay.toys,a)){if(toy?.kind===a)endPlay();else selectToy(a);return}
-      if(a==='loaf'){startLoaf(performance.now(),true);return}
       if(a==='race'||a==='guandan'){startTable(a);return}
       if(a==='end-table'||a==='keyboard-demo'){endPlay();closeTable()}
       if(a==='hide'||a==='show'){

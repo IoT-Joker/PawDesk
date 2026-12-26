@@ -377,7 +377,7 @@ fn dispatch(app: &AppHandle, id: &str) {
         return;
     }
     match id {
-        "race" | "guandan" | "yarn" | "laser" | "box" | "loaf" => {
+        "race" | "guandan" | "yarn" | "laser" | "box" => {
             if st.hidden.load(Ordering::Relaxed) {
                 set_pet_hidden(app.clone(), false);
             }

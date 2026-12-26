@@ -17,20 +17,21 @@ for(const random of [0,.5,.99999]){
   assert(scheduler.due(next,next-16000));
   assert(!scheduler.due(next,next-17000));
 }
-// Interleave clicks and idle picks. Each independent bag exhausts all acts.
-const auto=new PawPlay.Breaks(()=>.5),manual=new PawPlay.Breaks(()=>.5);
+// Each round of separate idle periods exhausts all acts.
+const auto=new PawPlay.Breaks(()=>.5);
 const expected=new Set(PawLoaf.kinds);
 let previous,now=0;
 for(let round=0;round<12;round++){
   const seen=new Set();
   for(let i=0;i<expected.size;i++){
     now+=100000;
-    const automatic=auto.pick(now);
-    const kind=manual.pick(now+100);
+    const lastInput=now-12000;
+    assert(auto.due(now,lastInput));
+    const kind=auto.pick(now);
+    assert(!auto.due(now+1000,lastInput));
     assert.notEqual(kind,previous);
-    seen.add(kind);previous=kind;
-    assert.equal(kind,automatic)
+    seen.add(kind);previous=kind
   }
   assert.deepEqual(seen,expected)
 }
-console.log('Play: idle window, cooldown, independent shuffled rounds, no consecutive repeat');
+console.log('Play: idle window, cooldown, shuffled idle rounds, no consecutive repeat');
