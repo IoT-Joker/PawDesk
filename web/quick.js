@@ -56,7 +56,7 @@
      if(focus)side.querySelector('button').focus({preventScroll:true})
    }).catch(()=>choose('native'))
  }
- for(const [id,label] of [['race','跑得快'],['guandan','掼蛋'],['yarn','毛线球'],['laser','激光笔'],['box','纸箱诱惑']]){
+ for(const [id,label] of [['race','跑得快'],['guandan','掼蛋'],['mines','猫爪扫雷'],['gomoku','五子棋'],['yarn','毛线球'],['laser','激光笔'],['box','纸箱诱惑']]){
    if(id==='yarn')side.append(make('hr',''));
    const el=action(id,id,label);el.setAttribute('role','menuitem');side.append(el)
  }

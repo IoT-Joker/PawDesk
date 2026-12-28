@@ -84,6 +84,10 @@ pub fn open(app: &AppHandle, point: Option<PhysicalPosition<f64>>) -> Result<(),
             builder = builder.initialization_script("window.__checkRace=true;");
         } else if state.test_step.load(Ordering::Relaxed) == 8 {
             builder = builder.initialization_script("window.__checkGuandan=true;");
+        } else if state.test_step.load(Ordering::Relaxed) == 9 {
+            builder = builder.initialization_script("window.__checkMines=true;");
+        } else if state.test_step.load(Ordering::Relaxed) == 10 {
+            builder = builder.initialization_script("window.__checkGomoku=true;");
         }
     }
     let window = builder.build().map_err(|e| e.to_string())?;

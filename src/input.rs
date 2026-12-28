@@ -62,7 +62,7 @@ pub fn hits(regions: &Value, x: f64, y: f64, through: bool) -> bool {
         // A table opened from the tray stays clickable even when the user
         // normally lets clicks pass through the pet. Never change that setting.
         let kind = r["kind"].as_str().unwrap_or_default();
-        if through && !matches!(kind, "table" | "hand" | "felt" | "update" | "toy") {
+        if through && !matches!(kind, "table" | "hand" | "felt" | "update" | "toy" | "board") {
             return false;
         }
         let [Some(rx), Some(ry), Some(w), Some(h)] =
@@ -228,6 +228,15 @@ mod tests {
             assert!(!hits(&r, 27., 315., through));
             assert!(hits(&r, 200., 429., through));
             assert!(!hits(&r, 200., 465., through));
+        }
+    }
+    #[test]
+    fn minefield_stays_clickable_in_pass_through_mode() {
+        let r = json!([{"kind":"board","x":35,"y":170,"width":360,"height":248}]);
+        for through in [true, false] {
+            assert!(hits(&r, 38., 173., through));
+            assert!(hits(&r, 394., 174., through));
+            assert!(!hits(&r, 395.5, 202., through));
         }
     }
     #[test]

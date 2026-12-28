@@ -22,6 +22,8 @@ header{display:flex;align-items:center;background:linear-gradient(118deg,#edeaff
 .next.closet svg{width:18px}
 aside hr{border:0;border-top:1px solid var(--line);width:calc(100% - 18px);margin:3px auto}
 aside .option[data-action=yarn] svg{color:#c15b82}
+aside .option[data-action=mines] svg{color:#ad5923}
+aside .option[data-action=gomoku] svg{color:#236853}
 aside .option[data-action=laser] svg{color:#df5744}
 aside .option[data-action=box] svg{color:#a76b29}
 .modes{display:flex;gap:5px;background:#f4f3f9;border-radius:14px;padding:4px;margin:8px 0}

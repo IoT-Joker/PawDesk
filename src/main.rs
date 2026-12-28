@@ -97,7 +97,8 @@ fn apply(app: &AppHandle, patch: Value) -> Result<Value, String> {
 }
 #[tauri::command]
 fn get_state(state: State<Local>) -> Value {
-    json!({"hidden":state.invisible(),"version":env!("CARGO_PKG_VERSION"),"settings":**state.prefs(),"input":input::initial()})
+    json!({"hidden":state.invisible(),"version":env!("CARGO_PKG_VERSION"),"settings":**state.prefs(),"input":input::initial(),
+        "previewMines":cfg!(feature = "preview") && !state.smoke})
 }
 #[tauri::command]
 fn get_settings_state(state: State<Local>) -> Value {
@@ -377,7 +378,7 @@ fn dispatch(app: &AppHandle, id: &str) {
         return;
     }
     match id {
-        "race" | "guandan" | "yarn" | "laser" | "box" => {
+        "race" | "guandan" | "mines" | "gomoku" | "yarn" | "laser" | "box" => {
             if st.hidden.load(Ordering::Relaxed) {
                 set_pet_hidden(app.clone(), false);
             }

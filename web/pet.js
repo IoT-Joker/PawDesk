@@ -62,27 +62,29 @@
  function closeTable(){
     requested=null;
     if(!table)return;
-    cancelTablePointer();table=null;hover=false;reset();desk.lastAction=performance.now();fit()
+    cancelTablePointer();table.dispose?.();table=null;hover=false;reset();desk.lastAction=performance.now();fit()
  }
  async function startTable(kind){
     endPlay();
     if(table?.kind===kind){closeTable();return}
     const token=requested={};
     try{
-       // Keep the card engine and its artwork out of normal pet startup.
+       // Load only the chosen game's logic and artwork.
        const group=kind==='guandan';
-       const files=group?['cards','guandan','guandan-art']:['cards','race','table','table-art'];
+       const files=kind==='mines'||kind==='gomoku'?['board',kind,kind+'-art']:
+          group?['cards','guandan','guandan-art']:['cards','race','table','table-art'];
        await Promise.all(files.map(loadTableScript));
        if(requested!==token)return;
-       const next=(group?PawGuanView:PawTableView).create(c,prefs);
+       const view=kind==='mines'?PawMineView:kind==='gomoku'?PawGomokuView:group?PawGuanView:PawTableView;
+       const next=view.create(c,prefs);
        next.kind=kind;
-       cancelTablePointer();endDemo();reset();rest(false);
+       cancelTablePointer();table?.dispose?.();endDemo();reset();rest(false);
        table=next;drag=swap=transition=dancePose=null;pad={};levels={};
        desk.lastAction=performance.now();fit()
     }catch(error){
        if(requested!==token)return;
        if(window.__pawTest)window.__pawTest.fail(error);
-       invoke('diag_note',{note:'card table unavailable'})
+       invoke('diag_note',{note:'game unavailable'})
     }finally{
        if(requested===token)requested=null
     }
@@ -124,8 +126,8 @@
  function placeBubble(){
     if(bubble.hidden)return [];
     const group=table?.kind==='guandan'?table.area:null;
-    const cx=group?group.x+group.width/2:px(231);
-    const top=group?group.y+(272-232*group.pet)*group.s:py(65)-(dancePose?38:0);
+    const cx=table?.area.cx??(group?group.x+group.width/2:px(231));
+    const top=table?.area.petTop??(group?group.y+(272-232*group.pet)*group.s:py(65)-(dancePose?38:0));
     const side=top<bubble.offsetHeight+18;
     bubble.classList.toggle('side',side);
     const x=side?cx+Math.min(98,80*(group?group.pet*group.s:scale())+12):cx-93;
@@ -591,7 +593,11 @@
  };
  cv.onpointercancel=cv.onlostpointercapture=()=>{drag=null;cancelTablePointer();if(toyPointer!==null)releaseToy()};
  cv.ondblclick=()=>{if(!table&&!toy)invoke('open_settings')};
- cv.oncontextmenu=e=>{e.preventDefault();invoke('show_pet_menu')};
+ cv.oncontextmenu=e=>{
+   e.preventDefault();
+   if(table?.context?.(e.clientX,e.clientY)){wake();return}
+   invoke('show_pet_menu')
+ };
  window.addEventListener('blur',()=>{drag=null;cancelTablePointer();releaseToy();endDemo()});
  window.addEventListener('resize',fit);
  await Promise.all([
@@ -607,7 +613,7 @@
    listen('pet-dpi-changed',()=>{if(table&&prefs.scale>1)stageScale=0;fit()}),
    listen('pet-action',({payload:a})=>{
       if(Object.hasOwn(PawPlay.toys,a)){if(toy?.kind===a)endPlay();else selectToy(a);return}
-      if(a==='race'||a==='guandan'){startTable(a);return}
+      if(a==='race'||a==='guandan'||a==='mines'||a==='gomoku'){startTable(a);return}
       if(a==='end-table'||a==='keyboard-demo'){endPlay();closeTable()}
       if(a==='hide'||a==='show'){
          releaseToy();loaf=null;
@@ -621,5 +627,6 @@
  ]);
  invoke('update_status').then(({update})=>{if(!updateEvents&&update)showUpdate(update)});
  await Promise.all([prepareCat(cat),prepare(gearKeys()),prepareDance()]);
+ if(initial.previewMines)await startTable('mines');
  fit();if(!hidden)clock.start();else rest(true);
 })().catch(e=>{console.error(e);window.__TAURI__.core.invoke('diag_note',{note:'render failed'});if(window.__pawTest)window.__pawTest.fail(e)});

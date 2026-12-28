@@ -190,7 +190,7 @@ pub fn run(app: AppHandle) {
             let menu = popup(&app).map_err(|e| e.to_string())?;
             let games = menu.get("games").ok_or("Missing native games menu")?;
             let games = games.as_submenu().ok_or("Expected a games submenu")?;
-            if ["race", "guandan", "yarn", "laser", "box"]
+            if ["race", "guandan", "mines", "gomoku", "yarn", "laser", "box"]
                 .iter()
                 .any(|id| games.get(*id).is_none())
                 || menu.get("closet").is_none()
@@ -255,6 +255,47 @@ pub fn run(app: AppHandle) {
             for phase in ["main-laser", "main-box", "main-play-closed"] {
                 check(phase)?;
             }
+            state.test_step.store(9, Ordering::Relaxed);
+            quick::open(&app, None)?;
+            for phase in [
+                "quick-mines",
+                "main-mines-start",
+                "main-mines-play",
+                "main-mines-paw",
+                "main-mines-help",
+            ] {
+                check(phase)?;
+            }
+            for (zoom, phase) in [(0.4, "small"), (1.4, "large"), (1.0, "normal")] {
+                app.emit_to("main", "quick-scale", zoom)
+                    .map_err(|e| e.to_string())?;
+                check(&format!("main-mines-{phase}"))?;
+            }
+            for phase in [
+                "main-mines-lost",
+                "main-mines-hard",
+                "main-mines-won",
+                "main-mines-closed",
+            ] {
+                check(phase)?;
+            }
+            state.test_step.store(10, Ordering::Relaxed);
+            quick::open(&app, None)?;
+            for phase in [
+                "quick-gomoku",
+                "main-gomoku-start",
+                "main-gomoku-reply",
+                "main-gomoku-hard",
+                "main-gomoku-game",
+            ] {
+                check(phase)?;
+            }
+            for (zoom, phase) in [(0.4, "small"), (1.4, "large"), (1.0, "normal")] {
+                app.emit_to("main", "quick-scale", zoom)
+                    .map_err(|e| e.to_string())?;
+                check(&format!("main-gomoku-{phase}"))?;
+            }
+            check("main-gomoku-closed")?;
             if *state.prefs() != original
                 || main.inner_size().ok() != Some(size)
                 || main.outer_position().ok() != Some(position)

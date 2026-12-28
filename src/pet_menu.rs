@@ -84,6 +84,8 @@ pub fn popup(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     let games = SubmenuBuilder::with_id(app, "games", t("games"))
         .text("race", t("race"))
         .text("guandan", t("guandan"))
+        .text("mines", t("mines"))
+        .text("gomoku", t("gomoku"))
         .separator()
         .text("yarn", t("yarn"))
         .text("laser", t("laser"))
@@ -189,6 +191,7 @@ mod tests {
     #[test]
     fn menus_and_aliases() {
         let mut p = settings::defaults();
+        assert_eq!(labels(&p)["mines"], "猫爪扫雷");
         for breed in settings::BREEDS {
             assert!(labels(&p)["breeds"][breed].is_string());
         }

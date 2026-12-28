@@ -185,5 +185,5 @@
     face(c,id,pose,p.gaze.x,p.gaze.y,p.ears,p.closed,null,outfit);
     c.restore()
   }
-  window.PawArt={cats,prepare,prepareCat,trim,sprite,face,portrait,rear,front,torso};
+  window.PawArt={cats,prepare,prepareCat,trim,sprite,face,portrait,rear,front,torso,limb};
 })();

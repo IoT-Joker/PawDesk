@@ -50,9 +50,19 @@
      if(race?.dataset.action!=='race'||race.textContent.trim()!=='跑得快'||guan?.dataset.action!=='guandan'||guan.textContent.trim()!=='掼蛋')
        throw Error('Game labels or order');
      if(!q('[data-action=closet]')||q('[data-action=loafing],[data-action=loaf]')||
-        [...side.querySelectorAll('button')].map(el=>el.dataset.action).join()!=='race,guandan,yarn,laser,box')
+        [...side.querySelectorAll('button')].map(el=>el.dataset.action).join()!=='race,guandan,mines,gomoku,yarn,laser,box')
        throw Error('Missing wardrobe or toys');
      const layout={width:innerWidth,collapsed,footer:document.querySelector('footer').textContent,scale:slider.value};
+     if(window.__checkGomoku){
+       const entry=side.querySelector('[data-action=gomoku]');
+       if(entry.textContent.trim()!=='五子棋'||entry.scrollWidth>entry.clientWidth+1)throw Error('Gomoku label');
+       await report('gomoku',{...layout,label:entry.textContent.trim()});entry.click();return
+     }
+     if(window.__checkMines){
+       const entry=side.querySelector('[data-action=mines]');
+       if(entry.textContent.trim()!=='猫爪扫雷'||entry.scrollWidth>entry.clientWidth+1)throw Error('Minefield label');
+       await report('mines',{...layout,label:entry.textContent.trim()});entry.click();return
+     }
      if(window.__checkGuandan){
        await report('guandan',{...layout,placed:true,label:guan.textContent.trim()});guan.click();return
      }
@@ -278,6 +288,80 @@
    choose('box');await until(()=>test.pose.toy==='box');
    send('down',230,330);send('up',230,330);
    await shot('box',p=>p.toy==='box',980);
-   choose('close');await shot('play-closed',p=>!p.toy&&p.mode==='desk'&&bar.hidden,120)
+   choose('close');await shot('play-closed',p=>!p.toy&&p.mode==='desk'&&bar.hidden,120);
+   await until(()=>test.table?.kind==='mines');
+   ({area,targets,model}=test.table);
+   const flagCell=i=>{
+     const t=targets.get('cell-'+i);
+     const menu=new MouseEvent('contextmenu',{button:2,bubbles:true,cancelable:true,
+        clientX:area.x+t.x*area.s,clientY:area.y+t.y*area.s});
+     canvas.dispatchEvent(menu);
+     if(!menu.defaultPrevented)throw Error('Native menu on minefield')
+   };
+   const field=model.round;
+   await shot('mines-start',()=>field.status==='ready',200);
+   await tap('cell-22');
+   if(!field.cells[22].open||field.cells[22].n!==0)throw Error('Unsafe first click');
+   const bombs=field.cells.map((v,i)=>v.mine?i:-1).filter(i=>i>=0);
+   flagCell(bombs[0]);flagCell(bombs[1]);flagCell(bombs[0]);
+   if(field.flags!==1||!field.cells[bombs[1]].flag)throw Error('Flag handling');
+   await shot('mines-play',()=>field.status==='playing',390);
+   await tap('hint');
+   await shot('mines-paw',()=>field.hints===1,350);
+   await tap('help');await shot('mines-help',()=>model.help,55);await tap('back');
+   for(const [s,phase] of [[.4,'small'],[1.4,'large'],[1,'normal']]){
+     await until(()=>test.pose.zoom===s&&(s!==1||innerWidth===frame.width));
+     await wait(135);area=test.table.area;
+     if(area.x<0||area.y<0||area.x+area.width>innerWidth+1||area.y+area.height>innerHeight+1||field!==model.round)
+        throw Error('Resizing lost minefield or clipped it');
+     flagCell(bombs[1]);if(field.flags!==0)throw Error('Scaled removal');
+     flagCell(bombs[1]);await shot('mines-'+phase,()=>field.flags===1,100)
+   }
+   await tap('cell-'+bombs[0]);await shot('mines-lost',()=>field.status==='lost',400);
+   await tap('retry');await tap('level-2');await tap('cell-55');
+   const hard=model.round;
+   if(hard.level!==2||hard.mines!==21)throw Error('Difficulty did not switch');
+   await shot('mines-hard',()=>hard.status==='playing',360);
+   for(let i=0;i<hard.cells.length;i++){
+     if(!hard.cells[i].open&&!hard.cells[i].mine){
+       const t=targets.get('cell-'+i);
+       for(const name of ['pointerdown','pointerup'])canvas.dispatchEvent(new PointerEvent(name,{
+         button:0,bubbles:true,pointerId:10,clientX:area.x+t.x*area.s,clientY:area.y+t.y*area.s
+       }))
+     }
+   }
+   await shot('mines-won',()=>hard.status==='won',335);
+   await tap('close');await shot('mines-closed',p=>!test.table&&p.mode==='desk'&&!p.dancing,200);
+   await until(()=>test.table?.kind==='gomoku');
+   ({area,targets,model}=test.table);
+   await shot('gomoku-start',()=>model.round.turn===1,65);
+   await tap('stone-112');
+   await shot('gomoku-reply',()=>model.round.history.length===2,280);
+   if(model.engine!=='worker')throw Error('Expected an independent search worker');
+   await tap('undo');
+   if(model.round.history.length||model.round.turn!==1)throw Error('Gomoku undo');
+   await tap('level-0');await tap('stone-111');await tap('reset');await wait(640);
+   if(model.round.history.length)throw Error('Late response after reset');
+   await tap('level-2');
+   await shot('gomoku-hard',()=>model.round.history.length===1&&model.round.board[112]===2,670);
+   for(const choices of [[96],[97,111,81],[98,110,82,127,143]]){
+      const next=choices.find(i=>!model.round.board[i]);
+      await tap('stone-'+next);
+      await until(()=>model.round.turn===1||model.round.winner);
+   }
+   const position=model.round.history.join();
+   if(model.engine!=='worker'||model.round.history.length!==7)throw Error('Gomoku response');
+   await report('engine',{engine:model.engine,history:model.round.history});
+   await shot('gomoku-game',()=>true,540);
+   for(const [s,phase] of [[.4,'small'],[1.4,'large'],[1,'normal']]){
+     await until(()=>test.pose.zoom===s&&(s!==1||innerWidth===frame.width));
+     await wait(135);area=test.table.area;
+     if(area.x<0||area.petTop<0||area.x+area.width>innerWidth+1||area.y+area.height>innerHeight+1||
+        position!==model.round.history.join())throw Error('Gomoku resize failed');
+     await shot('gomoku-'+phase,()=>true,50)
+   }
+   await tap('help');await tap('back');
+   await tap('undo');if(model.round.history.length!==5)throw Error('Gomoku hard undo');
+   await tap('close');await shot('gomoku-closed',p=>!test.table&&p.mode==='desk',200)
  })().catch(fail)})
 })();
