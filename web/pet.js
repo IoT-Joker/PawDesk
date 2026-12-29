@@ -160,10 +160,10 @@
  }
  yes.onclick=()=>answer(true);no.onclick=()=>answer(false);
  bubble.oncontextmenu=e=>e.preventDefault();
- function syncLitter(count=litter.count,removed){
+ function syncLitter({count=litter.count,seeds=litter.seeds,spot}={}){
     const visible=prefs.litterEnabled&&!table&&!toy&&!hidden;
     if(!visible&&litter.visible)cancelScoop();
-    litter.sync(count,visible,prefs.scale*.84,removed)
+    litter.sync(count,visible,prefs.scale*.84,seeds,spot)
  }
  function regions(){
     syncLitter();
@@ -640,7 +640,7 @@
  window.addEventListener('resize',fit);
  await Promise.all([
    listen('litter-count',({payload})=>{
-      syncLitter(payload.count,payload.spot);regions();wake()
+      syncLitter(payload);regions();wake()
    }),
    listen('update-status',e=>{updateEvents++;showUpdate(e.payload)}),
    listen('pet-input',e=>input(e.payload)),

@@ -56,22 +56,21 @@ struct Local {
     root: PathBuf,
 }
 impl Local {
-    fn tick_litter(
-        &self,
-        app: &AppHandle,
-        action: litter::Action,
-        spot: Option<u8>,
-    ) -> Result<(), String> {
+    fn tick_litter(&self, app: &AppHandle, action: litter::Action) -> Result<(), String> {
         let mut piles = self.litter.lock().unwrap_or_else(|e| e.into_inner());
         let enabled = self.prefs()["litterEnabled"] == true;
         let changed = piles
             .update(&self.litter_path, litter::awake_ms(), enabled, action)
             .map_err(|e| format!("无法保存铲屎进度：{e}"))?;
+        let spot = match action {
+            litter::Action::Scoop(id) => Some(id),
+            _ => None,
+        };
         if action != litter::Action::Flush && (changed || spot.is_some()) {
             app.emit_to(
                 "main",
                 "litter-count",
-                json!({"count":piles.count,"spot":spot}),
+                json!({"count":piles.count,"seeds":piles.seeds,"spot":spot}),
             )
             .map_err(|e| e.to_string())?;
         }
@@ -117,7 +116,7 @@ fn apply(app: &AppHandle, patch: Value) -> Result<Value, String> {
     }
     st.menu_dirty.store(true, Ordering::Release);
     if patch.get("litterEnabled").is_some() {
-        let _ = st.tick_litter(app, litter::Action::Tick, None);
+        let _ = st.tick_litter(app, litter::Action::Tick);
     }
     app.emit("pet-settings", &next).map_err(|e| e.to_string())?;
     Ok(next)
@@ -136,12 +135,16 @@ fn litter_action(
     if window.label() != "main" || spot.is_some_and(|n| n >= 5) {
         return Err("无效的铲屎位置".into());
     }
-    if spot.is_some() {
-        state.tick_litter(&app, litter::Action::Scoop, spot)
+    if let Some(id) = spot {
+        state.tick_litter(&app, litter::Action::Scoop(id))
     } else {
         let piles = state.litter.lock().unwrap_or_else(|e| e.into_inner());
-        app.emit_to("main", "litter-count", json!({"count":piles.count}))
-            .map_err(|e| e.to_string())
+        app.emit_to(
+            "main",
+            "litter-count",
+            json!({"count":piles.count,"seeds":piles.seeds}),
+        )
+        .map_err(|e| e.to_string())
     }
 }
 #[tauri::command]
@@ -502,9 +505,7 @@ fn background(app: AppHandle, w: WebviewWindow) {
         }
         if poll_time.elapsed() >= Duration::from_millis(520) {
             poll_time = Instant::now();
-            if poll_time >= litter_retry
-                && st.tick_litter(&app, litter::Action::Tick, None).is_err()
-            {
+            if poll_time >= litter_retry && st.tick_litter(&app, litter::Action::Tick).is_err() {
                 litter_retry = poll_time + Duration::from_secs(60);
             }
             let current_dpi = w.scale_factor().unwrap_or(1.);
@@ -791,7 +792,7 @@ fn run(
             if let tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit = event {
                 let state = app.state::<Local>();
                 state.running.store(false, Ordering::Relaxed);
-                let _ = state.tick_litter(app, litter::Action::Flush, None);
+                let _ = state.tick_litter(app, litter::Action::Flush);
             }
         });
     Ok(())

@@ -2,38 +2,85 @@
 // Coordinates on the unmirrored pet stage. Keep the piles on the viewer's
 // right even when the user swaps the mouse and keyboard hands.
 globalThis.PawLitter=(()=>{
- const places=[[391,296],[440,298],[487,293],[414,256],[462,253]];
+ // Non-overlapping patches on the pet's right. Back row has extra room to
+ // scatter sideways. Coordinates are in the pet's unscaled 564 × 480 frame.
+ const patches=[[375,265,421,317],[421,265,467,317],[467,265,513,317],
+                [383,213,447,265],[447,213,511,265]];
  const TAU=Math.PI*2;
+ // A layer is its vertical gradient span and silhouette. Draw bottom to top.
+ const forms=[
+   [ // classic coil
+     [-3,15,'M-12 -2 C-21 0 -23 10 -15 13 C-9 16 9 16 15 13 C23 9 20 0 12 -2Z'],
+     [-10,6,'M-8 -9 C-16 -8 -19 1 -11 4 C-6 6 7 6 12 3 C18 -1 14 -9 6 -9Z'],
+     [-18,-3,'M-3 -17 C2 -19 11 -12 9 -7 C8 -2 -8 -2 -9 -6 C-11 -11 0 -10 -3 -17Z']
+   ],
+   [ // low folded curl
+     [-5,15,'M-9 -4 C-23 -2 -23 11 -14 14 Q-5 17 12 14 C22 12 22 3 13 0 C7 -3 -1 -2 -9 -4Z'],
+     [-14,6,'M11 -13 C9 -7 19 -6 14 1 C10 7 -12 8 -15 1 C-18 -6 -8 -9 -2 -9 Q5 -9 8 -14 Q11 -17 11 -13Z']
+   ],
+   [ // tilted spiral
+     [-2,16,'M-14 1 C-23 3 -20 15 -11 15 Q3 17 14 12 C23 8 18 -2 11 -2Z'],
+     [-10,8,'M-8 -6 C-21 -3 -16 9 -8 7 Q4 6 14 1 C21 -4 12 -12 3 -9Z'],
+     [-17,-4,'M-9 -16 C-2 -11 6 -19 10 -11 C13 -5 1 -4 -6 -4 Q-14 -4 -12 -15 Q-12 -18 -9 -16Z']
+   ],
+   [ // stubby mound with a small separate nugget
+     [-9,15,'M-16 -2 Q-23 6 -16 12 C-11 17 4 16 8 11 C15 5 10 -6 0 -7 Q-10 -11 -16 -2Z'],
+     [-15,3,'M-9 -14 C-5 -10 6 -12 6 -4 C6 4 -12 5 -15 -1 C-18 -7 -7 -8 -9 -14Z'],
+     [3,15,'M9 9 Q9 4 14 4 C22 3 22 14 16 15 Q7 16 9 9Z']
+   ],
+   [ // tall, tightly wound tip
+     [3,15,'M-10 4 C-22 6 -18 15 -9 15 L8 15 C19 15 21 5 11 3Z'],
+     [-3,9,'M-8 -2 C-17 -1 -17 8 -8 8 Q3 10 12 7 C19 2 12 -4 6 -3Z'],
+     [-10,1,'M-9 -8 C-16 -5 -13 0 -6 1 L7 0 C15 -1 10 -10 4 -10Z'],
+     [-18,-6,'M3 -18 Q-1 -14 -5 -14 C-13 -10 -7 -5 1 -6 C8 -6 10 -12 3 -18Z']
+   ]
+ ];
+ const glints=[
+   [[-14,5],[-9,-2],[0,-11]], [[-15,6],[-10,-2],[5,-7]],
+   [[-14,8],[-10,0],[-6,-10]], [[-15,5],[-10,-4],[13,8]],
+   [[-12,9],[-10,3],[-8,-4],[-3,-11]]
+ ];
  function oval(c,x,y,a,b,color,tilt=0){
     c.fillStyle=color;c.beginPath();c.ellipse(x,y,a,b,tilt,0,TAU);c.fill()
  }
- function swirl(c,id){
-   oval(c,1,14.5,20,3.7,'#46241b38');
+ function swirl(c,p){
+   c.save();
+   c.scale(p.w,p.h);
+   oval(c,1,15,20,3.5,'#46241b38');
    oval(c,0,14,16,2.5,'#44231f44');
-   c.lineCap=c.lineJoin='round';
-   function tier(y,h,light,dark,path){
-      const color=c.createLinearGradient(-4,y,1,y+h);
-      color.addColorStop(0,light);color.addColorStop(.65,dark);color.addColorStop(1,'#66331e');
-      c.fillStyle=color;c.strokeStyle='#502b1f';c.lineWidth=1.7;
-      c.beginPath();path();c.closePath();c.fill();c.stroke()
+   c.translate(0,13);c.rotate(p.angle);c.translate(0,-13);
+   if(p.flip)c.scale(-1,1);
+   c.lineCap=c.lineJoin='round';c.lineWidth=1.65;c.strokeStyle='#542e20';
+   for(const layer of forms[p.shape]){
+      const [top,bottom,path]=layer;
+      const color=c.createLinearGradient(-3,top,1,bottom);
+      color.addColorStop(0,top<-8?'#f2ad67':'#d88d4e');
+      color.addColorStop(.64,top<-8?'#b36a38':'#9e562e');color.addColorStop(1,'#66331e');
+      c.fillStyle=color;
+      const outline=layer[3]??=new Path2D(path);
+      c.fill(outline);c.stroke(outline)
    }
-   c.save();if(id%2)c.scale(-1,1);
-   tier(-3,18,'#d48b49','#99522c',()=>{
-     c.moveTo(-12,-2);c.bezierCurveTo(-21,0,-23,10,-15,13);
-     c.bezierCurveTo(-9,16,9,16,15,13);c.bezierCurveTo(23,9,20,0,12,-2)
-   });
-   tier(-10,16,'#e5a15d','#a95d31',()=>{
-     c.moveTo(-8,-9);c.bezierCurveTo(-16,-8,-19,1,-11,4);
-     c.bezierCurveTo(-6,6,7,6,12,3);c.bezierCurveTo(18,-1,14,-9,6,-9)
-   });
-   tier(-18,15,'#f7b56f','#b46633',()=>{
-     c.moveTo(-3,-17);c.bezierCurveTo(2,-19,11,-12,9,-7);
-     c.bezierCurveTo(8,-2,-8,-2,-9,-6);c.bezierCurveTo(-11,-11,0,-10,-3,-17)
-   });
-   oval(c,-14,5,1.5,2.7,'#ffe6aaad',.4);
-   oval(c,-9,-2,1.5,2.3,'#ffe1a6c9',.66);
-   oval(c,0,-11,1.2,2,'#fff1c4b8',.55);
+   for(const [x,y] of glints[p.shape])oval(c,x,y,1.35,2.2,'#ffdfaad1',.6);
    c.restore()
+ }
+ function place(seed,id,s,quantity){
+   // Identical saved seeds reproduce exactly the same pose after resize or restart.
+   let state=seed;
+   const random=()=>{
+      state=(state+0x9e3779b9)>>>0;
+      let x=Math.imul(state^(state>>>16),0x21f0aaad);
+      x=Math.imul(x^(x>>>15),0x735a2d97);
+      return ((x^(x>>>15))>>>0)/4294967296
+   };
+   const shape=seed%forms.length;
+   const w=(shape===4 ? .77 : .81)+random()*.19;
+   const h=[.86,.76,.81,.78,.93][shape]+random()*.14;
+   const [left,top,right,bottom]=patches[id];
+   const width=44*w,height=39*h;
+   const x=230+(left-230+1+random()*(right-left-width-2))*s;
+   const y=405+(top-405+1+random()*(bottom-top-height-2))*s;
+   return {id,shape,w,h,angle:(random()-.5)*.25,flip:random()<.5,quantity,
+     cx:x+width*s/2,cy:y+height*s/2,kind:'ellipse',x,y,width:width*s,height:height*s}
  }
  function shovel(c){
    c.save();c.translate(12,-22);c.rotate(.54);c.lineWidth=1.8;
@@ -49,25 +96,20 @@ globalThis.PawLitter=(()=>{
  }
  return class PawLitter {
    constructor(){
-      this.count=0;this.piles=[];this.slots=[];this.fx=null;this.cancel()
+      this.count=0;this.piles=[];this.seeds=[];this.fx=null;this.cancel()
    }
-   sync(count,visible,s,removed=-1){
-      if(this.count===count&&this.visible===visible&&this.s===s)return;
-      if(count<this.count){
-         const old=this.piles.find(p=>p.id===removed);
-         if(old)this.fx={...old,start:performance.now()};
-         this.slots=this.slots.filter(id=>id!==removed)
-      }
-      this.count=count;this.visible=visible;this.s=s;this.cancel();
-      const size=Math.min(places.length,count);
-      this.slots.length=Math.min(this.slots.length,size);
-      for(let id=0;this.slots.length<size;id++)if(!this.slots.includes(id))this.slots.push(id);
-      if(!visible){this.fx=null;this.piles=[];return}
-      this.piles=this.slots.map((id,i)=>{
-         const [x,y]=places[id],cx=230+(x-230)*s,cy=405+(y-405)*s;
-         const width=46*s,height=40*s;
-         return {id,cx,cy,kind:'ellipse',x:cx-width/2,y:cy-height/2,width,height,
-            quantity:i===size-1?count-size+1:1}
+   sync(count,visible,s,seeds=this.seeds,removed=-1){
+      if(this.count===count&&this.visible===visible&&this.s===s&&this.seeds===seeds)return;
+      const old=this.piles.find(p=>p.id===removed);
+      if(old&&seeds[removed]!==this.seeds[removed])this.fx={...old,start:performance.now()};
+      this.count=count;this.visible=visible;this.s=s;this.seeds=seeds;this.cancel();
+      this.piles=[];
+      if(!visible){this.fx=null;return}
+      // Retain the actual slot IDs. The pet sends them back when the user scoops.
+      seeds.forEach((seed,id)=>{
+         if(!seed)return;
+         const quantity=id===3?1+Math.max(0,count-patches.length):1;
+         this.piles.push(place(seed,id,s,quantity))
       })
    }
    hit(x,y){
@@ -88,7 +130,7 @@ globalThis.PawLitter=(()=>{
       for(const p of this.piles){
          c.save();c.translate(p.cx,p.cy);c.scale(s,s);
          if(this.pressed===p.id&&!reduced)c.scale(.91,.91);
-         swirl(c,p.id);
+         swirl(c,p);
          if(p.quantity>1){
             const n='×'+p.quantity;
             c.font='bold 14px "Segoe UI",sans-serif';c.textAlign='center';c.textBaseline='middle';
@@ -97,7 +139,10 @@ globalThis.PawLitter=(()=>{
             c.fillStyle='#fff4ce';c.strokeStyle='#693622';c.lineWidth=1.6;c.fill();c.stroke();
             c.fillStyle='#693622';c.fillText(n,0,-22)
          }
-         if(this.hover===p.id||this.pressed===p.id)shovel(c);
+         if(this.hover===p.id||this.pressed===p.id){
+            if(p.id===2||p.id===4)c.scale(-1,1);
+            shovel(c)
+         }
          c.restore()
       }
       if(this.fx){
