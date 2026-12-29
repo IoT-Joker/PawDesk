@@ -2138,6 +2138,7 @@ version = "0.2.7"
 dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",
+ "fastrand",
  "serde_json",
  "sha2 0.11.3",
  "tauri",

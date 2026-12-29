@@ -296,6 +296,16 @@ pub fn run(app: AppHandle) {
                 check(&format!("main-gomoku-{phase}"))?;
             }
             check("main-gomoku-closed")?;
+            for phase in ["main-litter-two", "main-litter-one", "main-litter-clean"] {
+                check(phase)?;
+            }
+            let saved: Value = serde_json::from_slice(
+                &fs::read(state.root.join("litter.json")).map_err(|e| e.to_string())?,
+            )
+            .map_err(|e| e.to_string())?;
+            if saved["count"] != 0 || saved["remainingMs"].as_u64().unwrap_or_default() == 0 {
+                return Err("Litter click not persisted".into());
+            }
             if *state.prefs() != original
                 || main.inner_size().ok() != Some(size)
                 || main.outer_position().ok() != Some(position)

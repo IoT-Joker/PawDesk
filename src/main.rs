@@ -5,6 +5,7 @@ mod fullscreen;
 mod gamepad;
 mod input;
 mod keycaps;
+mod litter;
 mod mouse;
 mod pet_menu;
 mod quick;
@@ -42,6 +43,8 @@ struct Local {
     menu_dirty: AtomicBool,
     health: desktop::Health,
     updates: update::Updates,
+    litter: Mutex<litter::Litter>,
+    litter_path: PathBuf,
     prefs: Mutex<Arc<Value>>,
     regions: Mutex<Value>,
     table_offset: Mutex<(i32, i32)>,
@@ -53,6 +56,27 @@ struct Local {
     root: PathBuf,
 }
 impl Local {
+    fn tick_litter(
+        &self,
+        app: &AppHandle,
+        action: litter::Action,
+        spot: Option<u8>,
+    ) -> Result<(), String> {
+        let mut piles = self.litter.lock().unwrap_or_else(|e| e.into_inner());
+        let enabled = self.prefs()["litterEnabled"] == true;
+        let changed = piles
+            .update(&self.litter_path, litter::awake_ms(), enabled, action)
+            .map_err(|e| format!("无法保存铲屎进度：{e}"))?;
+        if action != litter::Action::Flush && (changed || spot.is_some()) {
+            app.emit_to(
+                "main",
+                "litter-count",
+                json!({"count":piles.count,"spot":spot}),
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
     fn prefs(&self) -> MutexGuard<'_, Arc<Value>> {
         self.prefs.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -92,13 +116,33 @@ fn apply(app: &AppHandle, patch: Value) -> Result<Value, String> {
         st.updates.cancel();
     }
     st.menu_dirty.store(true, Ordering::Release);
+    if patch.get("litterEnabled").is_some() {
+        let _ = st.tick_litter(app, litter::Action::Tick, None);
+    }
     app.emit("pet-settings", &next).map_err(|e| e.to_string())?;
     Ok(next)
 }
 #[tauri::command]
 fn get_state(state: State<Local>) -> Value {
-    json!({"hidden":state.invisible(),"version":env!("CARGO_PKG_VERSION"),"settings":**state.prefs(),"input":input::initial(),
-        "previewMines":cfg!(feature = "preview") && !state.smoke})
+    json!({"hidden":state.invisible(),"version":env!("CARGO_PKG_VERSION"),"settings":**state.prefs(),"input":input::initial()})
+}
+#[tauri::command]
+fn litter_action(
+    window: WebviewWindow,
+    app: AppHandle,
+    state: State<Local>,
+    spot: Option<u8>,
+) -> Result<(), String> {
+    if window.label() != "main" || spot.is_some_and(|n| n >= 5) {
+        return Err("无效的铲屎位置".into());
+    }
+    if spot.is_some() {
+        state.tick_litter(&app, litter::Action::Scoop, spot)
+    } else {
+        let piles = state.litter.lock().unwrap_or_else(|e| e.into_inner());
+        app.emit_to("main", "litter-count", json!({"count":piles.count}))
+            .map_err(|e| e.to_string())
+    }
 }
 #[tauri::command]
 fn get_settings_state(state: State<Local>) -> Value {
@@ -444,6 +488,7 @@ fn background(app: AppHandle, w: WebviewWindow) {
     let mut last_swap = Instant::now();
     let mut last_minute = local_minute();
     let mut poll_time = Instant::now();
+    let mut litter_retry = Instant::now();
     let mut last_frame = Instant::now();
     let mut last_sent = Value::Null;
     let mut last_game = Value::Null;
@@ -457,6 +502,11 @@ fn background(app: AppHandle, w: WebviewWindow) {
         }
         if poll_time.elapsed() >= Duration::from_millis(520) {
             poll_time = Instant::now();
+            if poll_time >= litter_retry
+                && st.tick_litter(&app, litter::Action::Tick, None).is_err()
+            {
+                litter_retry = poll_time + Duration::from_secs(60);
+            }
             let current_dpi = w.scale_factor().unwrap_or(1.);
             if current_dpi != dpi {
                 dpi = current_dpi;
@@ -667,7 +717,22 @@ fn run(
         prefs["autoUpdate"] = json!(false);
         prefs["followKeycaps"] = json!(true);
     }
+    let litter_path = root.join("litter.json");
+    // The isolated preview and renderer test start with two clickable examples.
+    let initial_count = if smoke || cfg!(feature = "preview") {
+        2
+    } else {
+        0
+    };
+    let piles = litter::Litter::load(
+        &litter_path,
+        litter::awake_ms(),
+        prefs["litterEnabled"] == true,
+        initial_count,
+    );
     let local = Local {
+        litter: Mutex::new(piles),
+        litter_path,
         prefs: Mutex::new(Arc::new(prefs)),
         path,
         menu_dirty: AtomicBool::new(false),
@@ -686,6 +751,7 @@ fn run(
         .manage(local)
         .invoke_handler(tauri::generate_handler![
             get_state,
+            litter_action,
             get_settings_state,
             update_settings,
             set_hit_regions,
@@ -723,7 +789,9 @@ fn run(
         .build(tauri::generate_context!())?
         .run(|app, event| {
             if let tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit = event {
-                app.state::<Local>().running.store(false, Ordering::Relaxed);
+                let state = app.state::<Local>();
+                state.running.store(false, Ordering::Relaxed);
+                let _ = state.tick_litter(app, litter::Action::Flush, None);
             }
         });
     Ok(())

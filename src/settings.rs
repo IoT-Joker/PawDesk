@@ -60,7 +60,7 @@ pub fn defaults() -> Value {
         "followKeycaps": false, "privacyMode": false, "paused": false, "dancing": false, "clickThrough": false,
         "hoverFade": false, "hoverOpacity": 35,
         "streamBackground": "transparent", "alwaysOnTop": true,
-        "reducedMotion": false, "loafing": true,
+        "reducedMotion": false, "loafing": true, "litterEnabled": true,
         "hideInFullscreen": true, "fullscreenTargets": []
     })
 }
@@ -223,6 +223,7 @@ fn apply(settings: &mut Value, key: &str, value: &Value) -> Result<(), String> {
         | "paused"
         | "dancing"
         | "loafing"
+        | "litterEnabled"
         | "clickThrough"
         | "hoverFade"
         | "alwaysOnTop"
@@ -253,7 +254,7 @@ pub fn load(path: &Path) -> Value {
     settings
 }
 
-fn persist(path: &Path, settings: &Value) -> io::Result<()> {
+pub(crate) fn persist(path: &Path, settings: &Value) -> io::Result<()> {
     static SEQ: AtomicU64 = AtomicU64::new(0);
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)?;
@@ -387,14 +388,18 @@ mod tests {
         let path = std::env::temp_dir().join(format!("pawdesk-test-{}.json", std::process::id()));
         fs::File::create_new(&path).unwrap();
         let original = update(&defaults(), &json!({"breed":"huangzongzi"}), &path).unwrap();
+        assert_eq!(original["litterEnabled"], true);
         let saved = update(
             &original,
-            &json!({"scale":0.65,"outfits":{"huangzongzi":{"head":"chick","neck":"bell"}}}),
+            &json!({"scale":0.65,"litterEnabled":false,
+                "outfits":{"huangzongzi":{"head":"chick","neck":"bell"}}}),
             &path,
         )
         .unwrap();
+        assert_eq!(saved["litterEnabled"], false);
         assert_eq!(load(&path), saved);
         for bad in [
+            json!({"litterEnabled":"false"}),
             json!({"breed":"black","scale":8}),
             json!({"autostart":true}),
             json!({"systemLanguage":"en"}),
@@ -408,6 +413,7 @@ mod tests {
         )
         .unwrap();
         let recovered = load(&path);
+        assert_eq!(recovered["litterEnabled"], true);
         assert_eq!(recovered["breed"], "black");
         assert_eq!(recovered["systemLanguage"], "zh");
         assert_eq!(recovered["paused"], true);

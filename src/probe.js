@@ -101,6 +101,13 @@
      if(look?.head!=='beret'||look.eyes!=='round'||look.neck!=='bow')throw Error('Outfit not saved');
      clear.click();await until(()=>!fitting.dataset.head&&clear.disabled);
      if((await settings()).outfits[saved.breed])throw Error('Outfit not removed');
+     q('#nav-desktop').click();
+     const litter=q('#desktop #litterEnabled');
+     if(litter?.getAttribute('aria-checked')!=='true')throw Error('Missing litter switch');
+     for(const enabled of [false,true]){
+       litter.click();await until(()=>litter.getAttribute('aria-checked')===String(enabled));
+       if((await settings()).litterEnabled!==enabled)throw Error('Litter setting not saved')
+     }
      q('#nav-input').click();
      const idle=q('#input #loafing');
      if(idle?.getAttribute('aria-checked')!=='true')throw Error('Missing automatic idle setting');
@@ -363,5 +370,14 @@
    await tap('help');await tap('back');
    await tap('undo');if(model.round.history.length!==5)throw Error('Gomoku hard undo');
    await tap('close');await shot('gomoku-closed',p=>!test.table&&p.mode==='desk',200)
+   await shot('litter-two',()=>test.litter?.piles.length===2);
+   const poke=(name,b)=>canvas.dispatchEvent(new PointerEvent(name,{button:0,pointerId:94,clientX:b.cx,clientY:b.cy,bubbles:true}));
+   const [one,two]=test.litter.piles;
+   poke('pointerdown',one);poke('pointerup',two);await wait(150);
+   if(test.litter.piles.length!==2)throw Error('Scoop release outside pile');
+   poke('pointerdown',one);poke('pointerup',one);
+   await shot('litter-one',()=>test.litter.piles.length===1,440);
+   poke('pointerdown',two);poke('pointerup',two);
+   await shot('litter-clean',()=>!test.litter.piles.length,440)
  })().catch(fail)})
 })();

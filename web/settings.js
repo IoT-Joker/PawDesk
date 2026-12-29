@@ -179,6 +179,7 @@
  const login=switchBtn('login','登录时启动',async()=>{const r=await invoke('set_autostart',{enabled:$('login').getAttribute('aria-checked')!=='true'});login.setAttribute('aria-checked',r.enabled)});
  const visibility=switchBtn('visible','显示猫咪',async()=>{const hidden=await invoke('pet_hidden');await invoke('set_pet_hidden',{hidden:!hidden});visibility.setAttribute('aria-checked',hidden)});
  pages.desktop.append(row('显示猫咪','隐藏时可以从任务栏托盘找回。',visibility),row('登录时启动','只对当前 Windows 账号生效。',login),
+   toggle('litterEnabled','猫咪便便','每运行 3～5 小时随机增加一坨，点击铲掉。关闭后暂停计时，隐藏已有便便。'),
    toggle('clickThrough','鼠标穿透','开启后通过任务栏托盘操作。'),toggle('hoverFade','鼠标悬停时淡化'),range('hoverOpacity','悬停不透明度',1,90),
    select('streamBackground','直播背景',{transparent:'透明',green:'绿幕'}),
    row('恢复位置','回到主屏幕右下角并关闭鼠标穿透。',btn('找回猫咪',async()=>{await save({clickThrough:false,streamBackground:'transparent'});await invoke('reset_position');visibility.setAttribute('aria-checked','true')})),
