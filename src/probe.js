@@ -372,13 +372,15 @@
    await tap('close');await shot('gomoku-closed',p=>!test.table&&p.mode==='desk',200)
    await shot('litter-two',()=>test.litter?.piles.length===2);
    const poke=(name,b)=>canvas.dispatchEvent(new PointerEvent(name,{button:0,pointerId:94,clientX:b.cx,clientY:b.cy,bubbles:true}));
-   const [one,two]=test.litter.piles;
+   const one=test.litter.piles.find(p=>!p.golden),two=test.litter.piles.find(p=>p.golden);
+   if(!one||!two)throw Error('Missing single rare preview pile');
    if(one.shape===two.shape||one.id===two.id)throw Error('Duplicate litter appearance');
    poke('pointerdown',one);poke('pointerup',two);await wait(150);
    if(test.litter.piles.length!==2)throw Error('Scoop release outside pile');
    poke('pointerdown',one);poke('pointerup',one);
    await shot('litter-one',()=>test.litter.piles.length===1,440);
    const kept=test.litter.piles[0];
+   if(!kept.golden)throw Error('Rare pile changed when scooping its neighbor');
    if(['id','shape','cx','cy','w','h','angle','flip'].some(k=>kept[k]!==two[k]))throw Error('Untouched pile moved');
    poke('pointerdown',two);poke('pointerup',two);
    await shot('litter-clean',()=>!test.litter.piles.length,440)

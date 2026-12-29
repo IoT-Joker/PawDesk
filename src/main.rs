@@ -70,7 +70,7 @@ impl Local {
             app.emit_to(
                 "main",
                 "litter-count",
-                json!({"count":piles.count,"seeds":piles.seeds,"spot":spot}),
+                json!({"count":piles.count,"seeds":piles.seeds,"golden":piles.golden,"spot":spot}),
             )
             .map_err(|e| e.to_string())?;
         }
@@ -142,7 +142,7 @@ fn litter_action(
         app.emit_to(
             "main",
             "litter-count",
-            json!({"count":piles.count,"seeds":piles.seeds}),
+            json!({"count":piles.count,"seeds":piles.seeds,"golden":piles.golden}),
         )
         .map_err(|e| e.to_string())
     }

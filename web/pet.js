@@ -160,10 +160,10 @@
  }
  yes.onclick=()=>answer(true);no.onclick=()=>answer(false);
  bubble.oncontextmenu=e=>e.preventDefault();
- function syncLitter({count=litter.count,seeds=litter.seeds,spot}={}){
+ function syncLitter({count=litter.count,seeds=litter.seeds,golden=litter.golden,spot}={}){
     const visible=prefs.litterEnabled&&!table&&!toy&&!hidden;
     if(!visible&&litter.visible)cancelScoop();
-    litter.sync(count,visible,prefs.scale*.84,seeds,spot)
+    litter.sync(count,visible,prefs.scale*.84,seeds,spot,golden)
  }
  function regions(){
     syncLitter();

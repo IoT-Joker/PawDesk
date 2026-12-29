@@ -43,24 +43,48 @@ globalThis.PawLitter=(()=>{
  function oval(c,x,y,a,b,color,tilt=0){
     c.fillStyle=color;c.beginPath();c.ellipse(x,y,a,b,tilt,0,TAU);c.fill()
  }
- function swirl(c,p){
+ function sparkle(c,x,y,r){
+   c.save();c.translate(x,y);c.scale(r,r);
+   c.beginPath();c.moveTo(0,-1.25);
+   c.quadraticCurveTo(.13,-.14,1,0);c.quadraticCurveTo(.13,.14,0,1.25);
+   c.quadraticCurveTo(-.13,.14,-1,0);c.quadraticCurveTo(-.13,-.14,0,-1.25);
+   c.closePath();c.strokeStyle='#e9910d';c.lineWidth=.4;c.lineJoin='round';c.stroke();
+   c.fillStyle='#fffbd0';c.fill();c.restore()
+ }
+ function swirl(c,p,now,reduced){
    c.save();
    c.scale(p.w,p.h);
+   if(p.golden){
+      // Reuse the existing pet clock. There is no glitter timer while idle.
+      const wave=reduced?0:Math.sin(now*.003+p.id*2);
+      const halo=c.createRadialGradient(0,0,7,0,0,31);
+      halo.addColorStop(0,'#ffd43d8c');halo.addColorStop(1,'#ffd63300');
+      oval(c,0,0,31,31,halo);
+      sparkle(c,-17,-11,4.6+wave);
+      sparkle(c,15,-17,3.2-wave);
+      sparkle(c,22,1,2.3+.6*wave)
+   }
    oval(c,1,15,20,3.5,'#46241b38');
    oval(c,0,14,16,2.5,'#44231f44');
    c.translate(0,13);c.rotate(p.angle);c.translate(0,-13);
    if(p.flip)c.scale(-1,1);
-   c.lineCap=c.lineJoin='round';c.lineWidth=1.65;c.strokeStyle='#542e20';
+   c.lineCap=c.lineJoin='round';c.lineWidth=1.65;c.strokeStyle=p.golden?'#944b08':'#542e20';
    for(const layer of forms[p.shape]){
       const [top,bottom,path]=layer;
       const color=c.createLinearGradient(-3,top,1,bottom);
-      color.addColorStop(0,top<-8?'#f2ad67':'#d88d4e');
-      color.addColorStop(.64,top<-8?'#b36a38':'#9e562e');color.addColorStop(1,'#66331e');
+      if(p.golden){
+         color.addColorStop(0,'#fff7a7');color.addColorStop(.24,'#ffcf22');
+         color.addColorStop(.45,'#fff285');color.addColorStop(.62,'#ffbf08');
+         color.addColorStop(.87,'#dc7500');color.addColorStop(1,'#ffa817')
+      }else{
+         color.addColorStop(0,top<-8?'#f2ad67':'#d88d4e');
+         color.addColorStop(.64,top<-8?'#b36a38':'#9e562e');color.addColorStop(1,'#66331e')
+      }
       c.fillStyle=color;
       const outline=layer[3]??=new Path2D(path);
       c.fill(outline);c.stroke(outline)
    }
-   for(const [x,y] of glints[p.shape])oval(c,x,y,1.35,2.2,'#ffdfaad1',.6);
+   for(const [x,y] of glints[p.shape])oval(c,x,y,1.35,2.2,p.golden?'#ffffe1':'#ffdfaad1',.6);
    c.restore()
  }
  function place(seed,id,s,quantity){
@@ -96,20 +120,22 @@ globalThis.PawLitter=(()=>{
  }
  return class PawLitter {
    constructor(){
-      this.count=0;this.piles=[];this.seeds=[];this.fx=null;this.cancel()
+      this.count=0;this.piles=[];this.seeds=[];this.golden=[];this.fx=null;this.cancel()
    }
-   sync(count,visible,s,seeds=this.seeds,removed=-1){
-      if(this.count===count&&this.visible===visible&&this.s===s&&this.seeds===seeds)return;
+   sync(count,visible,s,seeds=this.seeds,removed=-1,golden=this.golden){
+      if(this.count===count&&this.visible===visible&&this.s===s&&this.seeds===seeds&&this.golden===golden)return;
       const old=this.piles.find(p=>p.id===removed);
       if(old&&seeds[removed]!==this.seeds[removed])this.fx={...old,start:performance.now()};
-      this.count=count;this.visible=visible;this.s=s;this.seeds=seeds;this.cancel();
+      this.count=count;this.visible=visible;this.s=s;this.seeds=seeds;this.golden=golden;this.cancel();
       this.piles=[];
       if(!visible){this.fx=null;return}
       // Retain the actual slot IDs. The pet sends them back when the user scoops.
       seeds.forEach((seed,id)=>{
          if(!seed)return;
          const quantity=id===3?1+Math.max(0,count-patches.length):1;
-         this.piles.push(place(seed,id,s,quantity))
+         const pile=place(seed,id,s,quantity);
+         pile.golden=!!golden[id];
+         this.piles.push(pile)
       })
    }
    hit(x,y){
@@ -130,7 +156,7 @@ globalThis.PawLitter=(()=>{
       for(const p of this.piles){
          c.save();c.translate(p.cx,p.cy);c.scale(s,s);
          if(this.pressed===p.id&&!reduced)c.scale(.91,.91);
-         swirl(c,p);
+         swirl(c,p,now,reduced);
          if(p.quantity>1){
             const n='×'+p.quantity;
             c.font='bold 14px "Segoe UI",sans-serif';c.textAlign='center';c.textBaseline='middle';
@@ -150,8 +176,10 @@ globalThis.PawLitter=(()=>{
          if(reduced||t>=1)this.fx=null;
          else{
             c.translate(this.fx.cx,this.fx.cy);c.scale(s,s);c.globalAlpha*=1-t;
-            for(let i=0;i<6;i++){
-               const a=i*TAU/6,r=8+t*20;
+            const stars=this.fx.golden?10:6;
+            for(let i=0;i<stars;i++){
+               const a=i*TAU/stars,r=8+t*(this.fx.golden?32:20);
+               if(this.fx.golden){sparkle(c,Math.cos(a)*r,Math.sin(a)*r-t*20,i%2?6:3.5);continue}
                c.save();c.translate(Math.cos(a)*r,Math.sin(a)*r-t*13);c.rotate(t);
                c.beginPath();c.moveTo(0,-6);c.lineTo(1.5,-1.5);c.lineTo(5,0);c.lineTo(1.5,1.5);
                c.lineTo(0,6);c.lineTo(-1.5,1.5);c.lineTo(-5,0);c.lineTo(-1.5,-1.5);c.closePath();

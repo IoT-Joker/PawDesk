@@ -68,11 +68,13 @@ pub enum Action {
 pub struct Litter {
     pub count: u32,
     pub seeds: [u32; 5],
+    pub golden: [bool; 5],
+    hidden_golden: u32,
     left: u64,
     last: u64,
     enabled: bool,
     unsaved: u64,
-    save_seeds: bool,
+    needs_save: bool,
 }
 
 impl Litter {
@@ -91,14 +93,56 @@ impl Litter {
             .unwrap_or_else(interval);
         let old = serde_json::from_value(saved["seeds"].clone()).unwrap_or_default();
         let seeds = visible_seeds(old, count, 0);
+        // Old saves have no rarity. Never roll for previously earned piles.
+        let mut golden: [bool; 5] =
+            serde_json::from_value(saved["golden"].clone()).unwrap_or_default();
+        for (flag, seed) in golden.iter_mut().zip(seeds) {
+            *flag &= seed != 0;
+        }
+        // Only the isolated demo starts with examples. Normal startup passes 0.
+        if initial == 2 && saved.is_null() {
+            if let Some(id) = seeds.iter().rposition(|seed| *seed != 0) {
+                golden[id] = true;
+            }
+        }
+        let hidden_golden = saved["hiddenGolden"]
+            .as_u64()
+            .unwrap_or_default()
+            .min(count.saturating_sub(5) as u64) as u32;
         Self {
             count,
             seeds,
+            golden,
+            hidden_golden,
             left,
             last: now,
             enabled,
             unsaved: 0,
-            save_seeds: seeds != old,
+            needs_save: seeds != old || (count > 0 && saved.get("golden").is_none()),
+        }
+    }
+
+    fn add_pile(&mut self, rare: bool) {
+        if self.count == u32::MAX {
+            return;
+        }
+        self.count += 1;
+        if self.count <= 5 {
+            let old = self.seeds;
+            self.seeds = visible_seeds(old, self.count, 0);
+            if let Some(id) = old.iter().zip(self.seeds).position(|(&a, b)| a != b) {
+                self.golden[id] = rare;
+            }
+        } else if rare {
+            // Let gold occupy a visible spot. The displaced normal pile remains
+            // in the count, just like any other pile beyond the five slots.
+            if let Some(id) = self.golden.iter().position(|v| !v) {
+                let replaced = std::mem::take(&mut self.seeds[id]);
+                self.seeds = visible_seeds(self.seeds, self.count, replaced);
+                self.golden[id] = true;
+            } else {
+                self.hidden_golden += 1;
+            }
         }
     }
 
@@ -109,47 +153,59 @@ impl Litter {
         enabled: bool,
         action: Action,
     ) -> io::Result<bool> {
+        self.update_with_roll(path, now, enabled, action, || fastrand::u8(0..100))
+    }
+
+    fn update_with_roll(
+        &mut self,
+        path: &Path,
+        now: u64,
+        enabled: bool,
+        action: Action,
+        mut roll: impl FnMut() -> u8,
+    ) -> io::Result<bool> {
         let mut next = *self;
         next.enabled = enabled;
         next.last = now.max(self.last);
+        // A click belongs to the pile the user saw, even on a deadline.
+        let mut removed = 0;
+        if let Action::Scoop(id) = action {
+            let id = usize::from(id);
+            if enabled && next.seeds.get(id).is_some_and(|seed| *seed != 0) {
+                removed = std::mem::take(&mut next.seeds[id]);
+                next.count -= 1;
+                next.seeds = visible_seeds(next.seeds, next.count, removed);
+                next.golden[id] = next.hidden_golden > 0;
+                next.hidden_golden = next.hidden_golden.saturating_sub(1);
+            }
+        }
         if self.enabled {
             let mut elapsed = next.last - self.last;
             next.unsaved += elapsed;
             while elapsed >= next.left {
                 elapsed -= next.left;
-                next.count = next.count.saturating_add(1);
+                next.add_pile(roll() == 0);
                 next.left = interval();
             }
             next.left -= elapsed;
         }
-        let mut removed = 0;
-        if let Action::Scoop(id) = action {
-            if let Some(seed) = next.seeds.get_mut(usize::from(id)) {
-                if enabled && *seed != 0 {
-                    removed = std::mem::take(seed);
-                    next.count -= 1;
-                }
-            }
-        }
         let changed = next.count != self.count || removed != 0;
-        if changed {
-            next.seeds = visible_seeds(next.seeds, next.count, removed);
-        }
         // Commit scoops, new piles, pausing and shutdown immediately. Keep
         // the idle loop disk-free between one-minute checkpoints.
         if changed
-            || next.save_seeds
+            || next.needs_save
             || next.unsaved >= 60_000
             || (next.unsaved > 0 && (action == Action::Flush || !enabled))
         {
             crate::settings::persist(
                 path,
                 &json!({
-                    "count": next.count, "remainingMs": next.left, "seeds": next.seeds
+                    "count": next.count, "remainingMs": next.left, "seeds": next.seeds,
+                    "golden": next.golden, "hiddenGolden": next.hidden_golden
                 }),
             )?;
             next.unsaved = 0;
-            next.save_seeds = false;
+            next.needs_save = false;
         }
         *self = next;
         Ok(changed)
@@ -183,6 +239,130 @@ mod tests {
             used.into_iter().filter(|&v| v).count(),
             state.count.min(5) as usize
         );
+    }
+
+    #[test]
+    fn exactly_one_of_one_hundred_rolls_is_gold_and_only_on_birth() {
+        let path = path("odds");
+        let mut state = Litter::load(&path, 0, true, 0);
+        let mut now = 0;
+        let mut calls = 0;
+        for n in 0..100u8 {
+            now += state.left;
+            state
+                .update_with_roll(&path, now, true, Action::Tick, || {
+                    calls += 1;
+                    n
+                })
+                .unwrap();
+            assert_eq!(calls, n + 1);
+            assert_eq!(
+                state.golden.iter().filter(|g| **g).count(),
+                usize::from(n == 0)
+            );
+            state
+                .update_with_roll(&path, now, true, first_scoop(&state), || {
+                    panic!("rerolled on scoop")
+                })
+                .unwrap();
+            assert_eq!(state.golden, [false; 5]);
+        }
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn gold_survives_a_restart_and_removing_its_neighbor() {
+        let path = path("rare");
+        fs::write(
+            &path,
+            br#"{"count":1,"seeds":[51,0,0,0,0],"remainingMs":500}"#,
+        )
+        .unwrap();
+        let mut piles = Litter::load(&path, 0, true, 2);
+        assert_eq!(piles.golden, [false; 5]);
+        piles
+            .update_with_roll(&path, 500, true, Action::Tick, || 0)
+            .unwrap();
+        let spot = piles
+            .golden
+            .iter()
+            .position(|g| *g)
+            .expect("new pile should be gold");
+        assert_ne!(spot, 0);
+        let original = piles.seeds[spot];
+        piles.update(&path, 501, true, Action::Scoop(0)).unwrap();
+        let mut saved = Litter::load(&path, 8, false, 2);
+        assert!(saved.golden[spot]);
+        assert_eq!(saved.seeds[spot], original);
+        saved
+            .update_with_roll(&path, 10 * HOUR, true, Action::Tick, || {
+                panic!("rolled while off")
+            })
+            .unwrap();
+        assert_eq!(saved.count, 1);
+        saved
+            .update(&path, 10 * HOUR, true, Action::Scoop(spot as u8))
+            .unwrap();
+        let clean = Litter::load(&path, 0, true, 2);
+        assert_eq!(clean.golden, [false; 5]);
+        assert_eq!(clean.count, 0);
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn gold_stays_visible_in_full_and_overflowing_layouts() {
+        let path = path("stacked-gold");
+        let mut state = Litter::load(&path, 0, true, 0);
+        let mut now = 0;
+        for n in 0..11 {
+            now += state.left;
+            state
+                .update_with_roll(
+                    &path,
+                    now,
+                    true,
+                    Action::Tick,
+                    || if n < 5 { 99 } else { 0 },
+                )
+                .unwrap();
+            check_visuals(&state);
+            assert_eq!(
+                state.golden.iter().filter(|g| **g).count(),
+                (n as usize + 1).saturating_sub(5).min(5)
+            );
+        }
+        let mut state = Litter::load(&path, 0, true, 0);
+        assert_eq!(state.hidden_golden, 1);
+        for remaining in (0..6u32).rev() {
+            let id = state.golden.iter().position(|g| *g).unwrap();
+            state
+                .update(&path, 0, true, Action::Scoop(id as u8))
+                .unwrap();
+            assert_eq!(
+                state.golden.iter().filter(|g| **g).count() as u32 + state.hidden_golden,
+                remaining
+            );
+        }
+        assert_eq!(state.count, 5);
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn only_a_fresh_demo_gets_one_sample_gold() {
+        let path = path("demo");
+        let empty = Litter::load(&path, 0, true, 0);
+        assert_eq!((empty.count, empty.golden), (0, [false; 5]));
+        let demo = Litter::load(&path, 0, true, 2);
+        assert_eq!(demo.golden.iter().filter(|g| **g).count(), 1);
+        fs::write(
+            &path,
+            br#"{"count":2,"remainingMs":1234,"seeds":[51,0,52,0,0]}"#,
+        )
+        .unwrap();
+        let old = Litter::load(&path, 0, true, 2);
+        assert_eq!(old.golden, [false; 5]);
+        assert_eq!((old.seeds, old.left), ([51, 0, 52, 0, 0], 1234));
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

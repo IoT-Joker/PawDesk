@@ -4,6 +4,22 @@ require('../web/litter.js');
 
 const pair=[0,0x52b50a3b,0,0,0x1efcc54a];
 const many=[211,302,593,434,785];
+{
+  const view=new PawLitter(),flags=[false,false,false,false,true];
+  view.sync(2,true,.84,pair,-1,flags);
+  assert.deepEqual(view.piles.map(p=>p.golden),[false,true]);
+  view.sync(2,false,.84);
+  view.sync(2,true,1.176);
+  const gold=view.piles[1];
+  assert(gold.golden);
+  assert.equal(view.hit(gold.cx,gold.cy),4);
+  view.sync(1,true,1.176,[0,pair[1],0,0,0],4,[false,false,false,false,false]);
+  assert(view.fx.golden);
+  assert(!view.piles[0].golden);
+  view.sync(7,true,.84,many,-1,[false,false,false,true,false]);
+  assert(view.piles[3].golden);
+  assert.equal(view.piles[3].quantity,3)
+}
 const cell=(p)=>[p.id,p.cx,p.cy,p.width,p.height,p.shape,p.angle,p.flip];
 for(const zoom of [.4,.65,1,1.4]){
   const view=new PawLitter(),s=.84*zoom;
